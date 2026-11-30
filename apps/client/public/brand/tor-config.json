@@ -1,0 +1,16 @@
+{
+{
+  "whitelabel": false,
+  "useTradeMark": true,
+  "brandName": "Signing Room®",
+  "brandSuffix": ".io",
+  "tagline": "The secure coordination layer for Bitcoin multisig ceremonies.",
+  "subTagline": "Multi-Signature Consensus",
+  "logoUrl": "/brand/logo.svg",
+  "defaultRoomName": "Signing Room",
+  "brandColorHex": "#10b981",
+  "hideFooter": false,
+  "hideNetworkBadges": false,
+  "explorerBaseUrl": "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion",
+  "licenseToken": "srl_Kg9uN4O0GaKMzJx1gQ52n4CBORxiDjl27TBd0hDtyxeNkQJavgKmgNDHMvXgJpoUuwhfsmXwmUbjAunPWptXbsdr-wYBAwAAAAAAAAAAAAAAAaFYcchuASoeU2lnbmluZyBSb29tIENvbW11bml0eSBFZGl0aW9uAAAA"
+}

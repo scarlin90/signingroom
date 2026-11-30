@@ -1,0 +1,14 @@
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+
+RUN apk update && apk upgrade --no-cache \
+    && apk add --no-cache tor \
+    && mkdir -p /var/lib/tor/signingroom /etc/tor \
+    && chown -R tor:tor /var/lib/tor /etc/tor \
+    && chmod 700 /var/lib/tor/signingroom
+
+COPY --chown=tor:tor tor/torrc /etc/tor/torrc
+COPY --chown=tor:tor --chmod=755 tor/entrypoint.sh /usr/local/bin/entrypoint.sh
+
+USER tor
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
