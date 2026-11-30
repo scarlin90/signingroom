@@ -236,7 +236,45 @@ docker compose up -d --build
 | `API_PUBLIC_URL` | Public Worker API endpoint               | `http://localhost:8787` |
 | `ENVIRONMENT`    | `development` / `staging` / `production` | `development`           |
 
-### Option 3: Managed Edge (Cloudflare)
+Writing
+
+### Option 3: Tor Onion Service (Self-Hosted Privacy Stack)
+
+For high-risk or privacy-sensitive deployments, `docker-compose.tor.yml` runs Signing Room as a Tor v3 Onion Service, with no exposed host ports and the worker and client isolated on an internal Docker network.
+
+bash
+
+```bash
+docker compose -f docker-compose.tor.yml up -d --build
+docker logs -f signingroom-tor
+```
+
+Once Tor finishes bootstrapping, `signingroom-tor` prints your `.onion` address:
+
+text
+
+```text
+signingroom-tor         | ============================================================
+signingroom-tor         | Signing Room Onion Service Ready:
+signingroom-tor         | http://lcsyuwdy3gusjw7ibpb6ivyaiphsw2347opkwkdwpcu3ymojdhfs74yd.onion
+signingroom-tor         | ============================================================
+```
+
+**Open in Tor Browser:** Navigate to the printed `http://<56-chars>.onion` URL. Tor Browser provides a secure context for Web Crypto AES-256-GCM on `.onion` origins.
+
+**Persistent vs. Ephemeral Address:** The `tor-hidden-service` volume keeps the `.onion` address stable across restarts. Comment it out in `docker-compose.tor.yml` to generate a fresh burner `.onion` address on every boot.
+
+**In-Memory State:** The bundled local worker uses in-memory Durable Object storage (`inMemory`), so room state persists for the running container lifecycle unless the room is closed or expires.
+
+Environment Variables (Worker)
+
+| Variable | Description | Local Default |
+| --- | --- | --- |
+| `ALLOWED_ORIGIN` | Frontend origin allowed by CORS | `http://localhost:4200` |
+| `API_PUBLIC_URL` | Public Worker API endpoint | `http://localhost:8787` |
+| `ENVIRONMENT` | `development` / `staging` / `production` | `development` |
+
+### Option 4: Managed Edge (Cloudflare)
 
 ```bash
 npm run deploy:worker
