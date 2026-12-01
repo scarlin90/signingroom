@@ -38,6 +38,15 @@ export class SDKClientFactoryService {
       resolvedToken = this.configService.settings.licenseToken;
     }
 
+    const runtimeApiUrl =
+      typeof window !== 'undefined' ? (window as any).__env?.apiUrl : undefined;
+
+    const resolvedApiUrl =
+      config?.apiUrl ??
+      (runtimeApiUrl === '' || runtimeApiUrl === 'auto'
+        ? (typeof window !== 'undefined' ? window.location.origin : environment.apiUrl)
+        : (runtimeApiUrl || environment.apiUrl));
+
     const resolvedHost =
       config?.host ?? (typeof window !== 'undefined' ? window.location.host : 'localhost');
 

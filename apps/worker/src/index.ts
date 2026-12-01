@@ -32,6 +32,7 @@ interface Env {
     MAX_ROOM_STATE_BYTES?: string;
     TOMBSTONE_TTL_SECONDS?: string;
     MAX_LOGS_PER_SESSION?: string;
+    ALLOW_ONION_ORIGINS?: string;
 }
 
 export type ConfigKey =
@@ -133,6 +134,14 @@ function isOriginAllowed(
     try {
         const parsed = new URL(originOrReferer);
         const hostname = parsed.hostname.toLowerCase();
+
+        if (
+            c.env.ALLOW_ONION_ORIGINS === 'true' &&
+            parsed.protocol === 'http:' &&
+            /^[a-z2-7]{56}\.onion$/.test(hostname)
+        ) {
+            return true;
+        }
 
         if (isDev && (hostname === 'localhost' || hostname === '127.0.0.1')) {
             return true;
@@ -240,7 +249,7 @@ app.use('/*', async (c, next) => {
 app.get('/api/health', (c) => {
     return c.json({
         status: 'healthy',
-        version: '4.2.2',
+        version: '4.2.3',
         timestamp: Date.now(),
     });
 });
