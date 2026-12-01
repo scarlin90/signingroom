@@ -1,0 +1,66 @@
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: signingroom-worker-tor
+    command: ['serve', 'worker.capnp']
+    restart: unless-stopped
+    expose:
+      - '8787'
+    environment:
+      - ENVIRONMENT=production
+      - ALLOW_ONION_ORIGINS=true
+      - ALLOW_HEADLESS_ACCESS=false
+    networks:
+      - signingroom-internal
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile.client
+      args:
+        BUILD_ENV: production
+    container_name: signingroom-client-tor
+    restart: unless-stopped
+    expose:
+      - '8080'
+    environment:
+      - API_PUBLIC_URL=auto
+    depends_on:
+      - worker
+    volumes:
+      - ./apps/client/public/brand/tor-config.json:/usr/share/nginx/html/brand/public-good-config.json:ro
+    networks:
+      - signingroom-internal
+    security_opt:
+      - no-new-privileges:true
+
+  tor:
+    build:
+      context: .
+      dockerfile: Dockerfile.tor
+    container_name: signingroom-tor
+    restart: unless-stopped
+    depends_on:
+      - client
+    volumes:
+      # Comment out this volume for an ephemeral burner .onion address on every restart
+      - tor-hidden-service:/var/lib/tor/signingroom
+    networks:
+      - signingroom-internal
+      - tor-egress
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  signingroom-internal:
+    internal: true
+  tor-egress:
+    driver: bridge
+
+volumes:
+  tor-hidden-service:

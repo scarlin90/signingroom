@@ -40,5 +40,6 @@ const worker :Workerd.Worker = (
         (name = "API_PUBLIC_URL", fromEnvironment = "API_PUBLIC_URL"),
         (name = "TRUSTED_IP_HEADER", fromEnvironment = "TRUSTED_IP_HEADER"),
         (name = "ALLOW_HEADLESS_ACCESS", fromEnvironment = "ALLOW_HEADLESS_ACCESS"),
+        (name = "ALLOW_ONION_ORIGINS", fromEnvironment = "ALLOW_ONION_ORIGINS"),
     ],
 );

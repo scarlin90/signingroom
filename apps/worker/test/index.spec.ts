@@ -253,6 +253,65 @@ describe('Origin Validation & Domain Lockdown (isOriginAllowed branches)', () =>
         }
     });
 
+    it('should allow valid v3 .onion origins only when ALLOW_ONION_ORIGINS is enabled over http:', async () => {
+        const validOnion = `http://${'a'.repeat(56)}.onion`;
+        const validUpperOnion = `http://${'A2B7'.repeat(14)}.onion`;
+
+        const onionEnabledEnv = {
+            ...env,
+            ENVIRONMENT: 'production',
+            ALLOWED_ORIGIN: 'signingroom.io',
+            ALLOW_ONION_ORIGINS: 'true',
+        };
+
+        for (const origin of [validOnion, validUpperOnion]) {
+            const req = new Request('http://localhost/api/health', {
+                method: 'OPTIONS',
+                headers: { Origin: origin, 'Access-Control-Request-Method': 'GET' },
+            });
+            const ctx = createExecutionContext();
+            const res = await app.fetch(req, onionEnabledEnv as any, ctx);
+            await waitOnExecutionContext(ctx);
+
+            expect(res.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+        }
+
+        // Disabled by default / when 'false'
+        const onionDisabledEnv = {
+            ...onionEnabledEnv,
+            ALLOW_ONION_ORIGINS: 'false',
+        };
+        const disabledReq = new Request('http://localhost/api/health', {
+            method: 'OPTIONS',
+            headers: { Origin: validOnion, 'Access-Control-Request-Method': 'GET' },
+        });
+        const disabledCtx = createExecutionContext();
+        const disabledRes = await app.fetch(disabledReq, onionDisabledEnv as any, disabledCtx);
+        await waitOnExecutionContext(disabledCtx);
+        expect(disabledRes.headers.get('Access-Control-Allow-Origin')).toBeNull();
+
+        // Reject https: scheme and malformed v3 onion addresses even when enabled
+        const invalidOrigins = [
+            `https://${'a'.repeat(56)}.onion`,
+            `http://${'a'.repeat(55)}.onion`,
+            `http://${'a'.repeat(57)}.onion`,
+            `http://${'8'.repeat(56)}.onion`,
+            'http://example.onion',
+        ];
+
+        for (const origin of invalidOrigins) {
+            const req = new Request('http://localhost/api/health', {
+                method: 'OPTIONS',
+                headers: { Origin: origin, 'Access-Control-Request-Method': 'GET' },
+            });
+            const ctx = createExecutionContext();
+            const res = await app.fetch(req, onionEnabledEnv as any, ctx);
+            await waitOnExecutionContext(ctx);
+
+            expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+        }
+    });
+
     it('should allow exact match against ALLOWED_ORIGIN even if non-standard or port-based', async () => {
         const customEnv = {
             ...env,

@@ -1,0 +1,10 @@
+DataDirectory /var/lib/tor
+SocksPort 0
+Log notice stdout
+
+HiddenServiceDir /var/lib/tor/signingroom
+HiddenServiceVersion 3
+HiddenServicePort 80 client:8080
+
+# Built-in Tor v3 Proof-of-Work DoS protection
+HiddenServicePoWDefensesEnabled 1

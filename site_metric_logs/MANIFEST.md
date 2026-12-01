@@ -23,6 +23,7 @@ To ensure immutable audit trails, logs are grouped by their specific Audit Date.
 - `./2026-05-16_audit/` - (Optical Air-Gapped Release & 30-Day Performance Audit)
 - `./2026-07-13_audit/` - (v2.5.0)
 - `./2026-07-30_audit/` - (Post v3.0.0 and sdk v1.0.1)
+- `./2026-12-01_audit/` - (v4.2.2 and sdk v2.2.2)
 
 ## 📊 Performance Metrics (Global Aggregate)
 
