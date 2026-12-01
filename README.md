@@ -373,4 +373,4 @@ Please follow our responsible disclosure process:
 ---
 
 Built with 🧡 and ⚡ by **Stateless Research Ltd**.
-**Signing Room®** is a registered trademark of Stateless Research Ltd.
+**Signing Room®** is a registered trademark of Stateless Research Ltd in the United Kingdom with international registrations pending.
