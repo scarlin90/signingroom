@@ -1,6 +1,6 @@
 {
   "name": "@signing-room/source",
-  "version": "4.2.3",
+  "version": "4.2.4",
   "license": "AGPL-3.0",
   "author": {
     "name": "Stateless Research Ltd",
@@ -144,7 +144,8 @@
     "deepmerge": "^4.3.1",
     "glob": "^14.0.3",
     "minimatch": "^11.0.4",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "cross-spawn": "^7.1.0"
   },
   "allowScripts": {
     "sharp@0.34.5": true,
