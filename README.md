@@ -236,22 +236,19 @@ docker compose up -d --build
 | `API_PUBLIC_URL` | Public Worker API endpoint               | `http://localhost:8787` |
 | `ENVIRONMENT`    | `development` / `staging` / `production` | `development`           |
 
-Writing
 
 ### Option 3: Tor Onion Service (Self-Hosted Privacy Stack)
 
-For high-risk or privacy-sensitive deployments, `docker-compose.tor.yml` runs Signing Room as a Tor v3 Onion Service, with no exposed host ports and the worker and client isolated on an internal Docker network.
+For high-risk or censorship-sensitive environments, `docker-compose.tor.yml` runs Signing Room as a Tor v3 Onion Service. The Tor daemon runs in an isolated container with zero exposed host ports, while the client and worker communicate exclusively over internal Docker networks.
 
-bash
+**Prerequisites:** Docker Compose only (no local Tor daemon required).
 
 ```bash
 docker compose -f docker-compose.tor.yml up -d --build
 docker logs -f signingroom-tor
 ```
 
-Once Tor finishes bootstrapping, `signingroom-tor` prints your `.onion` address:
-
-text
+Once Tor finishes bootstrapping, signingroom-tor prints your .onion address:
 
 ```text
 signingroom-tor         | ============================================================
