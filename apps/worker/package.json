@@ -1,6 +1,6 @@
 {
     "name": "worker",
-    "version": "4.2.4",
+    "version": "4.2.5",
     "private": true,
     "scripts": {
         "deploy": "wrangler deploy",
@@ -15,6 +15,9 @@
     },
     "dependencies": {
         "hono": "^4.10.7"
+    },
+    "overrides": {
+        "ws": ">=8.22.3"
     },
     "allowScripts": {
         "sharp@0.34.5": true,
