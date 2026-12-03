@@ -63,3 +63,32 @@ jobs:
         with:
           sarif_file: 'trivy-${{ matrix.component }}-${{ matrix.tag }}.sarif'
           category: trivy-${{ matrix.component }}-${{ matrix.tag }}-nightly
+    
+  trivy-tor-scan:
+    name: Trivy Tor Container Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build Tor Image
+        run: docker build -f Dockerfile.tor -t signingroom-tor:scan .
+
+      - name: Scan Tor Container for CVEs
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: 'signingroom-tor:scan'
+          format: 'sarif'
+          output: 'trivy-tor.sarif'
+          severity: 'CRITICAL'
+          ignore-unfixed: true
+
+      - name: Upload Tor Trivy SARIF to GitHub Security Tab
+        uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4
+        if: always() && hashFiles('trivy-tor.sarif') != ''
+        with:
+          sarif_file: 'trivy-tor.sarif'
+          category: trivy-tor-nightly
