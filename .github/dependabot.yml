@@ -12,3 +12,16 @@ updates:
     target-branch: 'development'
     schedule:
       interval: 'weekly'
+
+  - package-ecosystem: 'docker'
+    directory: '/'
+    target-branch: 'development'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 5
+    groups:
+      docker-base-images:
+        patterns:
+          - '*'
+    commit-message:
+      prefix: 'chore(docker)'

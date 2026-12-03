@@ -1,6 +1,6 @@
 {
   "name": "@signing-room/source",
-  "version": "4.2.4",
+  "version": "4.2.5",
   "license": "AGPL-3.0",
   "author": {
     "name": "Stateless Research Ltd",
@@ -36,7 +36,7 @@
     "qrcode": "^1.5.4",
     "rxjs": "7.8.2",
     "uuid": "^11.1.1",
-    "ws": "^8.21.3",
+    "ws": "^8.22.3",
     "zone.js": "0.16.2"
   },
   "devDependencies": {
@@ -145,7 +145,9 @@
     "glob": "^14.0.3",
     "minimatch": "^11.0.4",
     "zod": "^4.6.7",
-    "cross-spawn": "^7.1.0"
+    "cross-spawn": "^7.1.0",
+    "ws": "$ws",
+    "tar": ">=8.0.2"
   },
   "allowScripts": {
     "sharp@0.34.5": true,
