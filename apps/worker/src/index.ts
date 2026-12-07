@@ -282,10 +282,26 @@ app.post('/api/room', async (c) => {
         return c.json({ error: 'Invalid JSON payload.' }, 400);
     }
 
-    const { roomId, expectedPass, encryptedPsbt, network, adminToken, protocolVersion, roleTokens, licenseToken, protocol } = body;
+    const {
+        roomId,
+        expectedPass,
+        encryptedPsbt,
+        encryptedDescriptor,
+        network,
+        adminToken,
+        protocolVersion,
+        roleTokens,
+        licenseToken,
+        protocol,
+        roomType = 'psbt',
+    } = body;
 
     if (typeof roomId !== 'string' || roomId.trim().length < 8 || roomId.trim().length > 64) {
         return c.json({ error: 'Invalid or missing roomId.' }, 400);
+    }
+
+    if (roomType !== 'psbt' && roomType !== 'descriptor') {
+        return c.json({ error: 'Invalid roomType. Expected "psbt" or "descriptor".' }, 400);
     }
 
     const attestedLicense = await verifyServerLicense(licenseToken, origin || referer);
@@ -300,6 +316,7 @@ app.post('/api/room', async (c) => {
                 roomId,
                 expectedPass,
                 encryptedPsbt,
+                encryptedDescriptor,
                 adminToken,
                 network,
                 protocolVersion,
@@ -307,14 +324,10 @@ app.post('/api/room', async (c) => {
                 attestedLicense,
                 licenseToken,
                 protocol,
-                roomType = 'psbt',
+                roomType,
             }),
         }),
     );
-
-    if (roomType !== 'psbt' && roomType !== 'descriptor') {
-        return c.json({ error: 'Invalid roomType. Expected "psbt" or "descriptor".' }, 400);
-    }
 
     if (!initRes.ok) {
         return c.json({ error: await initRes.text() }, initRes.status as any);
