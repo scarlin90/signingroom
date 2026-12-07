@@ -43,6 +43,11 @@ export type RoomEventType =
   | 'NONCE_RECEIVED'
   | 'AGGREGATE_PSBT_DECRYPTED'
   | 'NONCE_THRESHOLD_MET'
+  | 'KEY_ORIGIN_DECRYPTED'
+  | 'DESCRIPTOR_PUBLISHED_DECRYPTED'
+  | 'DESCRIPTOR_ATTESTED_DECRYPTED'
+  | 'KEY_ORIGIN_RECEIVED'
+  | 'DESCRIPTOR_ATTESTED'
   | 'ERROR_POLICY_VIOLATION';
 
 /**
@@ -87,4 +92,28 @@ export interface RoleConstraints {
   canViewDetails: boolean;
   canViewSigners: boolean;
   canShareSession: boolean;
+}
+
+export type RoomType = 'psbt' | 'descriptor';
+
+export interface KeyOriginRecord {
+  /** 8-char hex master fingerprint (e.g. "af4b013d") */
+  fingerprint: string;
+  /** Derivation path (e.g. "m/48'/0'/0'/2'") */
+  derivationPath: string;
+  /** Extended public key (xpub / tpub / Zpub / etc.) */
+  xpub: string;
+  /** Optional label or device hint (e.g. "Coldcard Mk4") */
+  label?: string;
+}
+
+export interface DescriptorAttestationRecord {
+  /** 8-char hex master fingerprint of the attesting signer */
+  fingerprint: string;
+  /** BIP-380 checksum of the canonical descriptor verified by this signer */
+  canonicalChecksum: string;
+  /** Client-side verification timestamp */
+  verifiedAt: number;
+  /** Optional note or device confirmation method */
+  note?: string;
 }

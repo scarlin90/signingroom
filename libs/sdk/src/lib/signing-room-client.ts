@@ -2,9 +2,10 @@ import { EncryptionEngine } from './crypto/encryption-engine';
 import { RelayClient } from './relay/relay-client';
 import { RoomStateStore, RoomState } from './relay/room-state-store';
 import { RoomFactory, RoomCreationPayload } from './relay/room-factory';
-import { RoleConstraints, RoomEvent, RoomEventType } from './types/client-events';
+import { RoleConstraints, RoomEvent, RoomEventType, KeyOriginRecord, DescriptorAttestationRecord } from './types/client-events';
 import { AuditLogOptions, RoomAuditor } from './bitcoin/room-auditor';
 import { PsbtUtils, TxDetails, SignerStatus } from './bitcoin/psbt-utils';
+import { DescriptorUtils } from './bitcoin/descriptor-utils';
 import { Observable, firstValueFrom } from 'rxjs';
 import { jsPDF } from 'jspdf';
 import { LicenseEngine, STATELESS_RESEARCH_PUBKEY } from './licensing/verifier';
@@ -119,6 +120,24 @@ export class SigningRoomClient {
           threshold,
         });
       }
+    });
+
+    this.relay.events.on('KEY_ORIGIN_DECRYPTED').subscribe((e) => {
+      const state = this.getRoomState();
+      this.relay.events.dispatch('KEY_ORIGIN_RECEIVED', {
+        fingerprint: e.payload?.fingerprint,
+        record: e.payload?.record,
+        keyOriginsCount: Object.keys(state?.keyOrigins || {}).length,
+      });
+    });
+
+    this.relay.events.on('DESCRIPTOR_ATTESTED_DECRYPTED').subscribe((e) => {
+      const state = this.getRoomState();
+      this.relay.events.dispatch('DESCRIPTOR_ATTESTED', {
+        fingerprint: e.payload?.fingerprint,
+        attestation: e.payload?.attestation,
+        attestationsCount: Object.keys(state?.attestations || {}).length,
+      });
     });
   }
 
@@ -446,6 +465,112 @@ export class SigningRoomClient {
     await this.logParticipantAction(logAction, detailText);
   }
 
+  public async createDescriptorRoom(
+    network: 'bitcoin' | 'testnet' | 'signet',
+    roomName = 'Untitled Wallet Setup',
+    initialDescriptor?: string,
+  ) {
+    await this.ensureLicense();
+
+    const payload = await RoomFactory.prepareDescriptorCreationPayload(
+      this.engine,
+      network,
+      roomName,
+      this.protocolVersion,
+      initialDescriptor,
+    );
+
+    this._encryptionKey = payload.localData.encryptionKey;
+    const httpBody: any = { ...payload.httpPayload };
+
+    const tokenToSend = this.licenseToken || this._license?.rawToken;
+    if (tokenToSend && tokenToSend.startsWith('srl_')) {
+      httpBody.licenseToken = tokenToSend;
+    }
+
+    const roleToken = crypto.randomUUID().replace(/-/g, '');
+    const constraints: RoleConstraints = {
+      tokenId: roleToken.substring(0, 8),
+      canUploadSignature: true,
+      canExportPsbt: true,
+      canExportAudit: true,
+      canViewDetails: true,
+      canViewSigners: true,
+      canShareSession: true,
+    };
+
+    const policyBlob = await this.engine.encrypt(JSON.stringify(constraints), this._encryptionKey);
+    const tokenHash = await this.engine.sha256(roleToken);
+
+    httpBody.roleTokens = {
+      [tokenHash]: { canUpload: true, policyBlob },
+    };
+
+    const res = await fetch(`${this.apiUrl}/api/room`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(httpBody),
+    });
+
+    if (!res.ok) throw new Error(`Failed to create descriptor room: ${await res.text()}`);
+
+    return { payload, defaultRoleToken: roleToken };
+  }
+
+  public async createDescriptorRoomAndJoin(
+    network: 'bitcoin' | 'testnet' | 'signet',
+    roomName = 'Untitled Wallet Setup',
+    initialDescriptor?: string,
+  ) {
+    await this.ensureLicense();
+    const { payload, defaultRoleToken } = await this.createDescriptorRoom(
+      network,
+      roomName,
+      initialDescriptor,
+    );
+
+    const connectionEvent = firstValueFrom(this.relay.events.on('ROOM_CONNECTED'));
+    const sessionEvent = firstValueFrom(this.relay.events.on('SESSION_CONNECTED'));
+    const stateSyncEvent = firstValueFrom(this.relay.events.on('STATE_SYNC_DECRYPTED'));
+
+    const wsUrl = this.apiUrl.replace(/^http/, 'ws');
+    this.store.init(payload.localData.roomId, this.protocolVersion);
+    await this.relay.joinRoom(
+      wsUrl,
+      payload.localData.roomId,
+      payload.localData.encryptionKey,
+      this.protocolVersion,
+    );
+
+    await connectionEvent;
+    await sessionEvent;
+    await stateSyncEvent;
+
+    this._roleToken = defaultRoleToken;
+    this._constraints = {
+      canUploadSignature: true,
+      canExportPsbt: true,
+      canExportAudit: true,
+      canViewDetails: true,
+      canViewSigners: true,
+      canShareSession: true,
+    };
+
+    await this.logParticipantAction('User Joined', 'Coordinator initialized Descriptor Room');
+
+    const roleEvent = firstValueFrom(this.relay.events.on('ROLE_UPDATE'));
+    this.relay.claimCoordinator(payload.httpPayload.adminToken);
+    await roleEvent;
+
+    return {
+      roomId: payload.localData.roomId,
+      encryptionKey: payload.localData.encryptionKey,
+      adminSecret: payload.localData.adminSecret,
+      encryptedAdminToken: payload.httpPayload.adminToken,
+      defaultRoleToken,
+    };
+  }
+
    /**
     * Manually restores a session ID and its cryptographic resumption token
     * (useful for recovering identity across hard page reloads or network drops).
@@ -714,6 +839,61 @@ export class SigningRoomClient {
   public getFinalTransactionHex(): string | null {
     const state = this.store.getState();
     return state?.finalTxHex || null;
+  }
+
+  public async uploadKeyOrigin(record: KeyOriginRecord) {
+    const confirmation = this.waitForEvent('KEY_ORIGIN_DECRYPTED');
+    await this.relay.uploadKeyOrigin(record, this.userContext);
+    await confirmation;
+  }
+
+  public async publishDescriptor(descriptor: string, canonicalDescriptor?: string | null) {
+    const resolvedCanonical =
+      canonicalDescriptor ?? DescriptorUtils.addChecksum(descriptor);
+    const confirmation = this.waitForEvent('DESCRIPTOR_PUBLISHED_DECRYPTED');
+    await this.relay.publishDescriptor(descriptor, resolvedCanonical, this.userContext);
+    await confirmation;
+  }
+
+  public async attestDescriptor(fingerprint: string, canonicalChecksum?: string, note?: string) {
+    const state = this.getRoomState();
+    const targetDescriptor = state?.canonicalDescriptor || state?.descriptor;
+    if (!targetDescriptor) {
+      throw new Error('Cannot attest: No descriptor has been published in this room.');
+    }
+
+    const checksum = canonicalChecksum || DescriptorUtils.getChecksum(targetDescriptor);
+    const attestation: DescriptorAttestationRecord = {
+      fingerprint: fingerprint.toLowerCase(),
+      canonicalChecksum: checksum,
+      verifiedAt: Date.now(),
+      note,
+    };
+
+    const confirmation = this.waitForEvent('DESCRIPTOR_ATTESTED_DECRYPTED');
+    await this.relay.attestDescriptor(attestation, this.userContext);
+    await confirmation;
+  }
+
+  public getDescriptorProgress(): {
+    keyOriginsCount: number;
+    attestationsCount: number;
+    hasDescriptor: boolean;
+    allAttested: boolean;
+  } {
+    const state = this.getRoomState();
+    const keyFps = Object.keys(state?.keyOrigins || {});
+    const attFps = Object.keys(state?.attestations || {});
+    const hasDescriptor = Boolean(state?.canonicalDescriptor || state?.descriptor);
+    const allAttested =
+      hasDescriptor && keyFps.length > 0 && keyFps.every((fp) => attFps.includes(fp));
+
+    return {
+      keyOriginsCount: keyFps.length,
+      attestationsCount: attFps.length,
+      hasDescriptor,
+      allAttested,
+    };
   }
 
   /**

@@ -21,8 +21,12 @@ export interface RoomCreationPayload {
     roomId: string;
     /** A blinded cryptographic proof used to verify valid room access parameters without leaking keys. */
     expectedPass: string;
+    /** Whether is a room for psbt coordination or descriptors */
+    roomType?: 'psbt' | 'descriptor';
     /** The base64-encoded encrypted string representation of the core transaction matrix (PSBT). */
-    encryptedPsbt: string;
+    encryptedPsbt?: string;
+    /** The descriptor encrypted. */
+    encryptedDescriptor?: string;
     /** The base64-encoded encrypted string format of the administrative access token. */
     adminToken: string;
     /** The target blockchain environment constraints configuration. */
@@ -44,7 +48,7 @@ export class RoomFactory {
   /**
    * Prepares and encrypts all required token structures into a structured payload ready for backend initialization.
    * Handles all Key, Identifier, and cryptographic signature mappings automatically.
-   * * @param engine - The structural EncryptionEngine instance running cryptographic tasks.
+   * @param engine - The structural EncryptionEngine instance running cryptographic tasks.
    * @param rawPsbtBase64 - The unencrypted Base64 string payload representing a Partically Signed Bitcoin Transaction.
    * @param network - The targeted blockchain network context constraint identifier.
    * @param roomName - The raw descriptive title assigned to the collaborative session space. Default is "Untitled Room".
@@ -99,6 +103,68 @@ export class RoomFactory {
         protocolVersion,
         encryptedRoomName,
         protocol
+      },
+    };
+  }
+
+  /**
+   * Prepares and encrypts all required token structures into a structured payload ready for backend initialization.
+   * Handles all Key, Identifier, and cryptographic signature mappings automatically.
+   * @param engine - The structural EncryptionEngine instance running cryptographic tasks.
+   * @param network - The targeted blockchain network context constraint identifier.
+   * @param roomName - The raw descriptive title assigned to the collaborative session space. Default is "Untitled Room".
+   * @param protocolVersion - Semantic version configuration mapping. Default is "1.0.0".
+   * @param initialDescriptor - The unencrypted descriptor.
+   * @returns A Promise resolving to a completed RoomCreationPayload schema mapping.
+   */
+  static async prepareDescriptorCreationPayload(
+    engine: EncryptionEngine,
+    network: 'bitcoin' | 'testnet' | 'signet',
+    roomName: string = 'Untitled Wallet Setup',
+    protocolVersion: string = '2.0.0',
+    initialDescriptor?: string,
+  ): Promise<RoomCreationPayload> {
+    const encryptionKey = await engine.generateKey();
+    const roomId =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : this.fallbackUUID();
+    const adminSecret =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : this.fallbackUUID();
+
+    const encryptedAdminToken = await engine.encrypt(adminSecret, encryptionKey);
+    const encryptedRoomName = await engine.encrypt(
+      roomName,
+      encryptionKey,
+      `room:${roomId}|field:room_name`,
+    );
+    const encryptedDescriptor = initialDescriptor
+      ? await engine.encrypt(
+          initialDescriptor,
+          encryptionKey,
+          `room:${roomId}|field:descriptor`,
+        )
+      : undefined;
+    const expectedPass = await engine.blindData(roomId, encryptionKey);
+
+    return {
+      localData: {
+        roomId,
+        encryptionKey,
+        adminSecret,
+      },
+      httpPayload: {
+        roomId,
+        expectedPass,
+        roomType: 'descriptor',
+        encryptedDescriptor,
+        adminToken: encryptedAdminToken,
+        network,
+        protocolVersion,
+        encryptedRoomName,
+        protocol: 'descriptor',
       },
     };
   }

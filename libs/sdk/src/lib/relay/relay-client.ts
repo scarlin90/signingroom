@@ -1,6 +1,7 @@
 import { RoomEventBus } from '../events/room-event-bus';
 import { EncryptionEngine } from '../crypto/encryption-engine';
 import { PsbtUtils } from '../bitcoin/psbt-utils';
+import { KeyOriginRecord, DescriptorAttestationRecord, RoomType } from '../types/client-events'
 
 /**
  * Active orchestrator client responsible for full-duplex room relay communications.
@@ -196,8 +197,12 @@ export class RelayClient {
       !this.encryptionKey &&
       (msg.encryptedPsbt ||
         msg.transientPsbt ||
+        msg.encryptedDescriptor ||
         msg.type === 'NEW_PARTIAL_DATA' ||
-        msg.type === 'NEW_NONCE_DATA')
+        msg.type === 'NEW_NONCE_DATA' ||
+        msg.type === 'KEY_ORIGIN_UPDATED' ||
+        msg.type === 'DESCRIPTOR_PUBLISHED' ||
+        msg.type === 'DESCRIPTOR_ATTESTED')
     ) {
       this.events.dispatch('DECRYPTION_ERROR', 'Decryption Key Missing');
       return;
@@ -236,6 +241,41 @@ export class RelayClient {
         const partialData = await this.processNewPartial(msg, 'partial');
         if (partialData) this.events.dispatch('NEW_PARTIAL_DECRYPTED', partialData);
         break;
+      case 'KEY_ORIGIN_UPDATED': {
+        const keyOriginData = await this.processKeyOriginUpdate(msg);
+        if (keyOriginData) this.events.dispatch('KEY_ORIGIN_DECRYPTED', keyOriginData);
+        break;
+      }
+      case 'DESCRIPTOR_PUBLISHED': {
+        if (msg.encryptedDescriptor && this.encryptionKey) {
+          try {
+            const descriptor = await this.crypto.decrypt(
+              msg.encryptedDescriptor,
+              this.encryptionKey,
+              this.getFieldAad('descriptor'),
+            );
+            const canonicalDescriptor = msg.encryptedCanonicalDescriptor
+              ? await this.crypto.decrypt(
+                  msg.encryptedCanonicalDescriptor,
+                  this.encryptionKey,
+                  this.getFieldAad('canonical_descriptor'),
+                )
+              : null;
+            this.events.dispatch('DESCRIPTOR_PUBLISHED_DECRYPTED', {
+              descriptor,
+              canonicalDescriptor,
+            });
+          } catch (e) {
+            console.error('Relay: Failed to decrypt published descriptor', e);
+          }
+        }
+        break;
+      }
+      case 'DESCRIPTOR_ATTESTED': {
+        const attestationData = await this.processAttestationUpdate(msg);
+        if (attestationData) this.events.dispatch('DESCRIPTOR_ATTESTED_DECRYPTED', attestationData);
+        break;
+      }
       case 'LABELS_UPDATED':
         this.events.dispatch('LABELS_DECRYPTED', await this.decryptLabels(msg.signerLabels));
         break;
@@ -451,6 +491,71 @@ export class RelayClient {
       }
     }
 
+    const decryptedKeyOrigins: Record<string, KeyOriginRecord> = {};
+    if (msg.keyOrigins && this.encryptionKey) {
+      for (const [blindedFp, encryptedBlob] of Object.entries(msg.keyOrigins as Record<string, string>)) {
+        try {
+          const raw = await this.crypto.decrypt(
+            encryptedBlob,
+            this.encryptionKey,
+            this.getFieldAad(`key_origin:${blindedFp}`),
+          );
+          const record = JSON.parse(raw) as KeyOriginRecord;
+          const realFp = record.fingerprint || blindedFp;
+          this.blindFingerprintMap.set(blindedFp, realFp);
+          this.blindFingerprintMap.set(realFp, realFp);
+          decryptedKeyOrigins[realFp] = record;
+        } catch (e) {
+          console.error('Relay: Failed to decrypt key origin in sync', e);
+        }
+      }
+    }
+
+    let decryptedDescriptor: string | null = null;
+    if (msg.encryptedDescriptor && this.encryptionKey) {
+      try {
+        decryptedDescriptor = await this.crypto.decrypt(
+          msg.encryptedDescriptor,
+          this.encryptionKey,
+          this.getFieldAad('descriptor'),
+        );
+      } catch (e) {
+        this.events.dispatch('DECRYPTION_ERROR', 'Failed to decrypt room descriptor');
+        return null;
+      }
+    }
+
+    let decryptedCanonicalDescriptor: string | null = null;
+    if (msg.encryptedCanonicalDescriptor && this.encryptionKey) {
+      try {
+        decryptedCanonicalDescriptor = await this.crypto.decrypt(
+          msg.encryptedCanonicalDescriptor,
+          this.encryptionKey,
+          this.getFieldAad('canonical_descriptor'),
+        );
+      } catch (e) {
+        console.error('Relay: Failed to decrypt canonical descriptor in sync', e);
+      }
+    }
+
+    const decryptedAttestations: Record<string, DescriptorAttestationRecord> = {};
+    if (msg.attestations && this.encryptionKey) {
+      for (const [blindedFp, encryptedBlob] of Object.entries(msg.attestations as Record<string, string>)) {
+        try {
+          const raw = await this.crypto.decrypt(
+            encryptedBlob,
+            this.encryptionKey,
+            this.getFieldAad(`descriptor_attestation:${blindedFp}`),
+          );
+          const attestation = JSON.parse(raw) as DescriptorAttestationRecord;
+          const realFp = attestation.fingerprint || this.blindFingerprintMap.get(blindedFp) || blindedFp;
+          decryptedAttestations[realFp] = attestation;
+        } catch (e) {
+          console.error('Relay: Failed to decrypt attestation in sync', e);
+        }
+      }
+    }
+
     const decryptedLabels = await this.decryptLabels(msg.signerLabels || {});
     const decryptedAddressLabels = await this.decryptAddressLabels(msg.addressLabels || {});
     const decryptedLog = await this.decryptAuditLog(msg.auditLog || []);
@@ -529,6 +634,11 @@ export class RelayClient {
       roomName: decryptedRoomName,
       finalTxHex: finalTxHex,
       finalTxId: finalTxId,
+      roomType: msg.roomType || 'psbt',
+      keyOrigins: decryptedKeyOrigins,
+      descriptor: decryptedDescriptor,
+      canonicalDescriptor: decryptedCanonicalDescriptor,
+      attestations: decryptedAttestations,
     };
   }
 
@@ -1064,6 +1174,115 @@ export class RelayClient {
 
     this.send('PUBLISH_AGGREGATE_PSBT', {
       encryptedPsbt,
+      encryptedLogBlob,
+    });
+  }
+
+  private async processKeyOriginUpdate(msg: any) {
+    if (!msg.data?.encryptedData || !this.encryptionKey) return null;
+    const raw = await this.crypto.decrypt(
+      msg.data.encryptedData,
+      this.encryptionKey,
+      this.getFieldAad(`key_origin:${msg.fingerprint}`),
+    );
+    const record = JSON.parse(raw) as KeyOriginRecord;
+    const realFp = record.fingerprint || this.blindFingerprintMap.get(msg.fingerprint) || msg.fingerprint;
+    this.blindFingerprintMap.set(msg.fingerprint, realFp);
+    this.blindFingerprintMap.set(realFp, realFp);
+
+    return { fingerprint: realFp, record, sessionId: msg.sessionId };
+  }
+
+  private async processAttestationUpdate(msg: any) {
+    if (!msg.data?.encryptedData || !this.encryptionKey) return null;
+    const raw = await this.crypto.decrypt(
+      msg.data.encryptedData,
+      this.encryptionKey,
+      this.getFieldAad(`descriptor_attestation:${msg.fingerprint}`),
+    );
+    const attestation = JSON.parse(raw) as DescriptorAttestationRecord;
+    const realFp = attestation.fingerprint || this.blindFingerprintMap.get(msg.fingerprint) || msg.fingerprint;
+
+    return { fingerprint: realFp, attestation, sessionId: msg.sessionId };
+  }
+
+  public async uploadKeyOrigin(record: KeyOriginRecord, user: string) {
+    if (!this.encryptionKey) return;
+    const fp = record.fingerprint.toLowerCase();
+    const blindedFingerprint = await this.crypto.blindData(fp, this.encryptionKey);
+    const encryptedData = await this.crypto.encrypt(
+      JSON.stringify({ ...record, fingerprint: fp }),
+      this.encryptionKey,
+      this.getFieldAad(`key_origin:${blindedFingerprint}`),
+    );
+    const encryptedLogBlob = await this.createSecureLogBlob(
+      'Key Origin Uploaded',
+      `Signer: ${fp} (${record.derivationPath})`,
+      user,
+    );
+
+    this.blindFingerprintMap.set(blindedFingerprint, fp);
+    this.blindFingerprintMap.set(fp, fp);
+
+    this.send('UPLOAD_KEY_ORIGIN', {
+      fingerprint: blindedFingerprint,
+      data: { encryptedData },
+      encryptedLogBlob,
+    });
+  }
+
+  public async publishDescriptor(
+    descriptor: string,
+    canonicalDescriptor: string | null,
+    user: string,
+  ) {
+    if (!this.encryptionKey) return;
+    const encryptedDescriptor = await this.crypto.encrypt(
+      descriptor,
+      this.encryptionKey,
+      this.getFieldAad('descriptor'),
+    );
+    const encryptedCanonicalDescriptor = canonicalDescriptor
+      ? await this.crypto.encrypt(
+          canonicalDescriptor,
+          this.encryptionKey,
+          this.getFieldAad('canonical_descriptor'),
+        )
+      : null;
+    const encryptedLogBlob = await this.createSecureLogBlob(
+      'Descriptor Published',
+      'Coordinator published candidate wallet descriptor',
+      user,
+    );
+
+    this.send('PUBLISH_DESCRIPTOR', {
+      encryptedDescriptor,
+      encryptedCanonicalDescriptor,
+      encryptedLogBlob,
+    });
+  }
+
+  public async attestDescriptor(attestation: DescriptorAttestationRecord, user: string) {
+    if (!this.encryptionKey) return;
+    const fp = attestation.fingerprint.toLowerCase();
+    const blindedFingerprint = await this.crypto.blindData(fp, this.encryptionKey);
+    const encryptedData = await this.crypto.encrypt(
+      JSON.stringify({ ...attestation, fingerprint: fp }),
+      this.encryptionKey,
+      this.getFieldAad(`descriptor_attestation:${blindedFingerprint}`),
+    );
+    const encryptedLogBlob = await this.createSecureLogBlob(
+      'Canonical Descriptor Verified',
+      `Signer: ${fp} | Checksum: #${attestation.canonicalChecksum}`,
+      user,
+    );
+
+    this.blindFingerprintMap.set(blindedFingerprint, fp);
+    this.blindFingerprintMap.set(fp, fp);
+
+    this.send('ATTEST_DESCRIPTOR', {
+      fingerprint: blindedFingerprint,
+      data: { encryptedData },
       encryptedLogBlob,
     });
   }

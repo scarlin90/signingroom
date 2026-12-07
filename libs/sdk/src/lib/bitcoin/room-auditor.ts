@@ -7,6 +7,7 @@ import { SignerStatus, TxDetails } from './psbt-utils';
 import { RoomState, AuditEntry } from '../relay/room-state-store';
 import { VerifiedLicense } from '../licensing/types';
 import { jsPDF } from 'jspdf';
+import { DescriptorUtils } from './descriptor-utils';
 
 export interface AuditLogOptions {
   brandName?: string;
@@ -88,10 +89,19 @@ export class RoomAuditor {
 
     // Inject Forensic Metadata Header if Token exists
     if (rawToken && rawToken.startsWith('srl_')) {
+      const isDescriptor = state.roomType === 'descriptor';
+      const targetDescriptor = state.canonicalDescriptor || state.descriptor;
+      const checksum = targetDescriptor ? `#${DescriptorUtils.getChecksum(targetDescriptor)}` : 'Pending';
+
       csvContent += `# --- SIGNING ROOM FORENSIC AUDIT RECORD ---\n`;
       csvContent += `# Room ID: ${state.roomId}\n`;
+      csvContent += `# Room Type: ${isDescriptor ? 'descriptor' : 'psbt'}\n`;
       csvContent += `# Network: ${state.network}\n`;
-      csvContent += `# Final TxId: ${state.finalTxId || 'Pending'}\n`;
+      if (isDescriptor) {
+        csvContent += `# Descriptor Checksum: ${checksum}\n`;
+      } else {
+        csvContent += `# Final TxId: ${state.finalTxId || 'Pending'}\n`;
+      }
       csvContent += `# License-Token: ${rawToken}\n`;
       csvContent += `# ------------------------------------------\n`;
     }
@@ -209,9 +219,15 @@ export class RoomAuditor {
     // =========================================================
     // SECTION 0: FORENSIC INTEGRITY SEAL
     // =========================================================
-    if (finalHex && state.auditLog && state.auditLog.length > 0) {
+
+    const isDescriptor = state.roomType === 'descriptor';
+    const sealArtifact = isDescriptor
+      ? state.canonicalDescriptor || state.descriptor || null
+      : finalHex;
+
+    if (sealArtifact && state.auditLog && state.auditLog.length > 0) {
       checkPageBreak(35);
-      const anchor = await this.calculateForensicAnchor(state.auditLog, finalHex);
+      const anchor = await this.calculateForensicAnchor(state.auditLog, sealArtifact);
 
       doc.setFontSize(14);
       doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
@@ -892,7 +908,15 @@ export class RoomAuditor {
       prefix = options.brandName.replace(/\s+/g, '');
     }
 
-    const filename = `${prefix}_Audit_${dateStr}_Room-${shortId}_Tx-${txSuffix}.pdf`;
+    const artifactSuffix = isDescriptor
+      ? `Desc-${
+          state.canonicalDescriptor || state.descriptor
+            ? DescriptorUtils.getChecksum((state.canonicalDescriptor || state.descriptor)!)
+            : 'Pending'
+        }`
+      : `Tx-${state.finalTxId ? state.finalTxId.slice(0, 8) : 'Pending'}`;
+
+    const filename = `${prefix}_Audit_${dateStr}_Room-${shortId}_${artifactSuffix}.pdf`;
 
     return { doc, filename };
   }
@@ -971,6 +995,13 @@ export class RoomAuditor {
     };
   }
 
+  private static getAnchorArtifact(state: RoomState): string | null {
+    if (state.roomType === 'descriptor') {
+      return state.canonicalDescriptor || state.descriptor || null;
+    }
+    return state.finalTxHex || null;
+  }
+
   /**
    * Verifies that the current audit log and transaction hex match a previously issued forensic anchor.
    * @param state - The finalized RoomState to verify.
@@ -982,14 +1013,13 @@ export class RoomAuditor {
     state: RoomState,
     expectedAnchor: string,
   ): Promise<{ anchor: string; isValid: boolean }> {
-    if (!state.finalTxHex || !state.auditLog) {
+    const artifact = this.getAnchorArtifact(state);
+    if (!artifact || !state.auditLog) {
       throw new Error('Room not finalized or audit log missing');
     }
 
-    const calculatedAnchor = await this.calculateForensicAnchor(state.auditLog, state.finalTxHex);
-    const isValid = calculatedAnchor === expectedAnchor;
-
-    return { anchor: calculatedAnchor, isValid };
+    const calculatedAnchor = await this.calculateForensicAnchor(state.auditLog, artifact);
+    return { anchor: calculatedAnchor, isValid: calculatedAnchor === expectedAnchor };
   }
 
   /**
@@ -1001,10 +1031,11 @@ export class RoomAuditor {
   static async getIntegrityReport(
     state: RoomState,
   ): Promise<{ anchor: string; timestamp: string }> {
-    if (!state.finalTxHex || !state.auditLog) throw new Error('Room not finalized');
+    const artifact = this.getAnchorArtifact(state);
+    if (!artifact || !state.auditLog) throw new Error('Room not finalized');
 
     return {
-      anchor: await this.calculateForensicAnchor(state.auditLog, state.finalTxHex),
+      anchor: await this.calculateForensicAnchor(state.auditLog, artifact),
       timestamp: new Date().toISOString(),
     };
   }
