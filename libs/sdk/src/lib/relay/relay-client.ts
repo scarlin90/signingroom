@@ -1,7 +1,7 @@
 import { RoomEventBus } from '../events/room-event-bus';
 import { EncryptionEngine } from '../crypto/encryption-engine';
 import { PsbtUtils } from '../bitcoin/psbt-utils';
-import { KeyOriginRecord, DescriptorAttestationRecord, RoomType } from '../types/client-events'
+import { KeyOriginRecord, DescriptorAttestationRecord, RoomType, DescriptorPolicy } from '../types/client-events'
 
 /**
  * Active orchestrator client responsible for full-duplex room relay communications.
@@ -525,6 +525,20 @@ export class RelayClient {
       }
     }
 
+    let decryptedDescriptorPolicy: DescriptorPolicy | null = null;
+    if (msg.encryptedDescriptorPolicy && this.encryptionKey) {
+      try {
+        const raw = await this.crypto.decrypt(
+          msg.encryptedDescriptorPolicy,
+          this.encryptionKey,
+          this.getFieldAad('descriptor_policy'),
+        );
+        decryptedDescriptorPolicy = JSON.parse(raw);
+      } catch (e) {
+        console.error('Relay: Failed to decrypt descriptor policy in sync', e);
+      }
+    }
+
     let decryptedCanonicalDescriptor: string | null = null;
     if (msg.encryptedCanonicalDescriptor && this.encryptionKey) {
       try {
@@ -635,6 +649,7 @@ export class RelayClient {
       finalTxHex: finalTxHex,
       finalTxId: finalTxId,
       roomType: msg.roomType || 'psbt',
+      descriptorPolicy: decryptedDescriptorPolicy,
       keyOrigins: decryptedKeyOrigins,
       descriptor: decryptedDescriptor,
       canonicalDescriptor: decryptedCanonicalDescriptor,

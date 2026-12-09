@@ -2,7 +2,7 @@ import { EncryptionEngine } from './crypto/encryption-engine';
 import { RelayClient } from './relay/relay-client';
 import { RoomStateStore, RoomState } from './relay/room-state-store';
 import { RoomFactory, RoomCreationPayload } from './relay/room-factory';
-import { RoleConstraints, RoomEvent, RoomEventType, KeyOriginRecord, DescriptorAttestationRecord } from './types/client-events';
+import { RoleConstraints, RoomEvent, RoomEventType, KeyOriginRecord, DescriptorAttestationRecord, DescriptorPolicy } from './types/client-events';
 import { AuditLogOptions, RoomAuditor } from './bitcoin/room-auditor';
 import { PsbtUtils, TxDetails, SignerStatus } from './bitcoin/psbt-utils';
 import { DescriptorUtils } from './bitcoin/descriptor-utils';
@@ -469,6 +469,7 @@ export class SigningRoomClient {
     network: 'bitcoin' | 'testnet' | 'signet',
     roomName = 'Untitled Wallet Setup',
     initialDescriptor?: string,
+    descriptorPolicy?: DescriptorPolicy,
   ) {
     await this.ensureLicense();
 
@@ -478,6 +479,7 @@ export class SigningRoomClient {
       roomName,
       this.protocolVersion,
       initialDescriptor,
+      descriptorPolicy,
     );
 
     this._encryptionKey = payload.localData.encryptionKey;
@@ -521,12 +523,14 @@ export class SigningRoomClient {
     network: 'bitcoin' | 'testnet' | 'signet',
     roomName = 'Untitled Wallet Setup',
     initialDescriptor?: string,
+    descriptorPolicy?: DescriptorPolicy,
   ) {
     await this.ensureLicense();
     const { payload, defaultRoleToken } = await this.createDescriptorRoom(
       network,
       roomName,
       initialDescriptor,
+      descriptorPolicy,
     );
 
     const connectionEvent = firstValueFrom(this.relay.events.on('ROOM_CONNECTED'));
@@ -882,9 +886,18 @@ export class SigningRoomClient {
     allAttested: boolean;
   } {
     const state = this.getRoomState();
-    const keyFps = Object.keys(state?.keyOrigins || {});
+    const targetDescriptor = state?.canonicalDescriptor || state?.descriptor || null;
+    const hasDescriptor = Boolean(targetDescriptor);
+
+    const fpSet = new Set<string>(Object.keys(state?.keyOrigins || {}));
+    if (targetDescriptor) {
+      for (const extracted of DescriptorUtils.extractKeyOrigins(targetDescriptor)) {
+        fpSet.add(extracted.fingerprint);
+      }
+    }
+
+    const keyFps = Array.from(fpSet);
     const attFps = Object.keys(state?.attestations || {});
-    const hasDescriptor = Boolean(state?.canonicalDescriptor || state?.descriptor);
     const allAttested =
       hasDescriptor && keyFps.length > 0 && keyFps.every((fp) => attFps.includes(fp));
 

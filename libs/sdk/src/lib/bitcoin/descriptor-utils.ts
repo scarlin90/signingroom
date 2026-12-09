@@ -1,10 +1,9 @@
-import { KeyOriginRecord } from '../types/client-events';
+import { KeyOriginRecord, DescriptorScriptType} from '../types/client-events';
 
-export type DescriptorScriptType =
-  | 'sh-sortedmulti'       // Legacy P2SH
-  | 'sh-wsh-sortedmulti'   // Nested SegWit (P2SH-P2WSH)
-  | 'wsh-sortedmulti'      // Native SegWit (P2WSH)
-  | 'tr-musig';            // Taproot MuSig2 (P2TR)
+
+
+export const BIP341_NUMS_PUBKEY =
+  '50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0';
 
 const INPUT_CHARSET =
   '0123456789()[],\'/*abcdefgh@:$%{}IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~ijklmnopqrstuvwxyzABCDEFGH`#"\\ ';
@@ -153,6 +152,8 @@ export class DescriptorUtils {
       body = `sh(wsh(sortedmulti(${threshold},${sortedKeys.join(',')})))`;
     } else if (scriptType === 'wsh-sortedmulti') {
       body = `wsh(sortedmulti(${threshold},${sortedKeys.join(',')}))`;
+    } else if (scriptType === 'tr-sortedmulti_a') {
+      body = `tr(${BIP341_NUMS_PUBKEY},sortedmulti_a(${threshold},${sortedKeys.join(',')}))`;
     } else if (scriptType === 'tr-musig') {
       body = `tr(musig(${sortedKeys.join(',')}))`;
     }
@@ -170,5 +171,102 @@ export class DescriptorUtils {
     if (!this.verifyChecksum(descriptor)) return false;
     const fp = record.fingerprint.toLowerCase();
     return descriptor.toLowerCase().includes(`[${fp}/`) && descriptor.includes(record.xpub);
+  }
+
+  /**
+   * Extracts all `[fingerprint/path]xpub` key-origin records embedded in a descriptor string.
+   * Deduplicates by lowercase master fingerprint.
+   */
+  static extractKeyOrigins(descriptor: string): KeyOriginRecord[] {
+    if (!descriptor) return [];
+    const body = descriptor.trim().split('#')[0];
+    const regex =
+      /\[([a-fA-F0-9]{8})\/([0-9'hH/]+)\]([A-Za-z0-9]{66,130})/g;
+
+    const map = new Map<string, KeyOriginRecord>();
+    let match: RegExpExecArray | null;
+
+    while ((match = regex.exec(body)) !== null) {
+      const fingerprint = match[1].toLowerCase();
+      if (!map.has(fingerprint)) {
+        map.set(fingerprint, {
+          fingerprint,
+          derivationPath: `m/${match[2].replace(/[hH]/g, "'")}`,
+          xpub: match[3],
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }
+
+  /**
+   * Structurally validates a Bitcoin output descriptor (top-level script expression,
+   * balanced parentheses/brackets, key material presence, and optional BIP-380 checksum).
+   */
+  static validateDescriptor(input: string): { valid: boolean; error?: string; checksum?: string } {
+    const trimmed = (input || '').trim();
+    if (!trimmed) {
+      return { valid: false, error: 'Descriptor is required.' };
+    }
+
+    const hashParts = trimmed.split('#');
+    if (hashParts.length > 2) {
+      return { valid: false, error: 'Descriptor cannot contain multiple "#" checksum separators.' };
+    }
+
+    const body = hashParts[0];
+    const providedChecksum = hashParts[1];
+
+    // Must start with a valid BIP-380/386/390 top-level expression and end with ')'
+    if (!/^(wsh|sh|tr|wpkh|pkh|pk|multi|sortedmulti|combo|addr|raw)\(.+\)$/.test(body)) {
+      return {
+        valid: false,
+        error: 'Descriptor must be a valid script expression (e.g. wsh(...), sh(...), tr(...)).',
+      };
+    }
+
+    // Balanced parentheses and key-origin brackets
+    let parens = 0;
+    let brackets = 0;
+    for (const ch of body) {
+      if (ch === '(') parens++;
+      else if (ch === ')') parens--;
+      else if (ch === '[') brackets++;
+      else if (ch === ']') brackets--;
+      if (parens < 0 || brackets < 0) {
+        return { valid: false, error: 'Descriptor has unbalanced parentheses or brackets.' };
+      }
+    }
+    if (parens !== 0 || brackets !== 0) {
+      return { valid: false, error: 'Descriptor has unclosed parentheses or brackets.' };
+    }
+
+    // Must contain at least one extended public key or hex public key (unless addr/raw)
+    const isAddrOrRaw = /^(addr|raw)\(/.test(body);
+    const hasKeyMaterial =
+      /\b([xtuyzvYZUV]pub[A-Za-z0-9]{66,130}|(02|03)[0-9a-fA-F]{64}|04[0-9a-fA-F]{128}|[0-9a-fA-F]{64})\b/.test(
+        body,
+      );
+    if (!isAddrOrRaw && !hasKeyMaterial) {
+      return {
+        valid: false,
+        error: 'Descriptor does not contain any valid extended public keys (xpub/tpub) or public keys.',
+      };
+    }
+
+    // 4. Verify character set and BIP-380 checksum
+    try {
+      const computed = this.computeChecksum(body);
+      if (providedChecksum !== undefined && providedChecksum !== computed) {
+        return {
+          valid: false,
+          error: `Invalid BIP-380 checksum (expected #${computed}, got #${providedChecksum}).`,
+        };
+      }
+      return { valid: true, checksum: computed };
+    } catch (e: any) {
+      return { valid: false, error: e?.message || 'Descriptor contains invalid characters.' };
+    }
   }
 }

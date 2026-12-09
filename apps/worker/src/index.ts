@@ -287,6 +287,7 @@ app.post('/api/room', async (c) => {
         expectedPass,
         encryptedPsbt,
         encryptedDescriptor,
+        encryptedDescriptorPolicy,
         network,
         adminToken,
         protocolVersion,
@@ -317,6 +318,7 @@ app.post('/api/room', async (c) => {
                 expectedPass,
                 encryptedPsbt,
                 encryptedDescriptor,
+                encryptedDescriptorPolicy,
                 adminToken,
                 network,
                 protocolVersion,
@@ -505,6 +507,7 @@ export class SigningRoom implements DurableObject {
                 expectedPass,
                 encryptedPsbt,
                 encryptedDescriptor,
+                encryptedDescriptorPolicy,
                 adminToken,
                 network,
                 protocolVersion,
@@ -572,6 +575,7 @@ export class SigningRoom implements DurableObject {
                 keyOrigins: {},
                 keyOriginOwners: {},
                 encryptedDescriptor: isDescriptorRoom ? (encryptedDescriptor || null) : null,
+                encryptedDescriptorPolicy: isDescriptorRoom ? (encryptedDescriptorPolicy || null) : null,
                 encryptedCanonicalDescriptor: null,
                 attestations: {},
                 attestationOwners: {},
@@ -1268,6 +1272,16 @@ export class SigningRoom implements DurableObject {
                 }
                 if (typeof msg.data?.encryptedData !== 'string' || msg.data.encryptedData.length > 65536) {
                     return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Invalid or oversized attestation payload.' }));
+                }
+
+                const keyOwner = this.roomState.keyOriginOwners?.[msg.fingerprint];
+                if (keyOwner && keyOwner !== session.id) {
+                    return webSocket.send(
+                        JSON.stringify({
+                            type: 'ERROR_POLICY_VIOLATION',
+                            message: 'Only the participant session that uploaded this key origin can attest for it.',
+                        }),
+                    );
                 }
 
                 if (!this.roomState.attestations) this.roomState.attestations = {};

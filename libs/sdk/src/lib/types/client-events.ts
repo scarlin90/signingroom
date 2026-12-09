@@ -96,6 +96,19 @@ export interface RoleConstraints {
 
 export type RoomType = 'psbt' | 'descriptor';
 
+export type DescriptorScriptType =
+  | 'sh-sortedmulti'       // Legacy P2SH
+  | 'sh-wsh-sortedmulti'   // Nested SegWit (P2SH-P2WSH)
+  | 'wsh-sortedmulti'      // Native SegWit (P2WSH)
+  | 'tr-sortedmulti_a'     // Taproot Script-Path M-of-N (P2TR)
+  | 'tr-musig';            // Taproot MuSig2 Key-Path N-of-N (P2TR)
+
+export interface DescriptorPolicy {
+  scriptType: DescriptorScriptType | 'custom';
+  threshold: number;
+  totalCosigners: number;
+}
+
 export interface KeyOriginRecord {
   /** 8-char hex master fingerprint (e.g. "af4b013d") */
   fingerprint: string;

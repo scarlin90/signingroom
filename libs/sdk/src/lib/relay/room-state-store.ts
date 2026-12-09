@@ -1,6 +1,6 @@
 import { RoomEventBus } from '../events/room-event-bus';
 import { PsbtUtils } from '../bitcoin/psbt-utils';
-import { KeyOriginRecord, DescriptorAttestationRecord, RoomType } from '../types/client-events'
+import { KeyOriginRecord, DescriptorAttestationRecord, RoomType, DescriptorPolicy } from '../types/client-events'
 
 /**
  * Metadata record depicting a distinct action or operational step within the workspace.
@@ -54,6 +54,7 @@ export interface RoomState {
   finalTxId?: string;
 
   // Descriptor Room fields
+  descriptorPolicy?: DescriptorPolicy | null;
   keyOrigins: Record<string, KeyOriginRecord>;
   descriptor?: string | null;
   canonicalDescriptor?: string | null;
@@ -213,6 +214,7 @@ export class RoomStateStore {
       signatures: [],
       keyOrigins: {},
       descriptor: null,
+      descriptorPolicy: null,
       canonicalDescriptor: null,
       attestations: {},
       connectedCount: 0,

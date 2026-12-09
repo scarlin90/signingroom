@@ -14,6 +14,9 @@ import {
   EncryptionEngine,
   AuditLogOptions,
   RoleConstraints,
+  KeyOriginRecord,
+  DescriptorUtils,
+  DescriptorPolicy,
 } from '@signing-room/sdk';
 import { SDKClientFactoryService } from '../sdk-client-factory/sdk-client-factory.service';
 import { Subject } from 'rxjs';
@@ -34,6 +37,44 @@ export class SocketService {
   private readonly ADDRESS_BOOK_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 Day
 
   public isBrowser: boolean;
+
+  public networkKeyOriginReceived$ = new Subject<{
+    fingerprint: string;
+    record: KeyOriginRecord;
+    sessionId?: string;
+  }>();
+  public networkDescriptorAttested$ = new Subject<{
+    fingerprint: string;
+    canonicalChecksum: string;
+    sessionId?: string;
+  }>();
+
+  public isDescriptorRoom = computed(() => this.roomState()?.roomType === 'descriptor');
+  public descriptorPolicy = computed(() => this.roomState()?.descriptorPolicy || null);
+  public keyOrigins = computed(() => {
+    const state = this.roomState();
+    if (!state) return [];
+
+    const merged = new Map<string, KeyOriginRecord>();
+    const activeDesc = state.canonicalDescriptor || state.descriptor;
+
+    if (activeDesc) {
+      for (const rec of DescriptorUtils.extractKeyOrigins(activeDesc)) {
+        merged.set(rec.fingerprint, rec);
+      }
+    }
+
+    for (const [fp, rec] of Object.entries(state.keyOrigins || {})) {
+      merged.set(fp.toLowerCase(), rec);
+    }
+
+    return Array.from(merged.values());
+  });
+  public attestations = computed(() => this.roomState()?.attestations || {});
+  public descriptorProgress = computed(() => {
+    this.roomState(); // track signal dependency
+    return this.sdk.getDescriptorProgress();
+  });
 
   constructor(
     @Inject(PLATFORM_ID) private platformId: Object,
@@ -287,6 +328,27 @@ export class SocketService {
         };
       });
     });
+
+    this.relay.events.on('KEY_ORIGIN_DECRYPTED').subscribe((event: any) => {
+      const { fingerprint, record, sessionId } = event.payload || {};
+      if (fingerprint && record) {
+        this.networkKeyOriginReceived$.next({ fingerprint, record, sessionId });
+        if (this.isCoordinator()) {
+          setTimeout(() => this.checkAndApplyLocalLabels(), 50);
+        }
+      }
+    });
+
+    this.relay.events.on('DESCRIPTOR_ATTESTED_DECRYPTED').subscribe((event: any) => {
+      const { fingerprint, attestation, sessionId } = event.payload || {};
+      if (fingerprint && attestation) {
+        this.networkDescriptorAttested$.next({
+          fingerprint,
+          canonicalChecksum: attestation.canonicalChecksum,
+          sessionId,
+        });
+      }
+    });
   }
 
   setRoomKey(key: string | null) {
@@ -382,6 +444,32 @@ export class SocketService {
     protocol?: string
   ) {
     return await this.sdk.createRoom(psbtBase64, network, roomName, protocol);
+  }
+
+  async createDescriptorRoom(
+    network: 'bitcoin' | 'testnet' | 'signet',
+    roomName: string = 'Untitled Wallet Setup',
+    initialDescriptor?: string,
+    descriptorPolicy?: DescriptorPolicy,
+  ) {
+    return await this.sdk.createDescriptorRoom(
+      network,
+      roomName,
+      initialDescriptor,
+      descriptorPolicy,
+    );
+  }
+
+  public async uploadKeyOrigin(record: KeyOriginRecord) {
+    await this.sdk.uploadKeyOrigin(record);
+  }
+
+  public async publishDescriptor(descriptor: string, canonicalDescriptor?: string | null) {
+    await this.sdk.publishDescriptor(descriptor, canonicalDescriptor);
+  }
+
+  public async attestDescriptor(fingerprint: string, canonicalChecksum?: string, note?: string) {
+    await this.sdk.attestDescriptor(fingerprint, canonicalChecksum, note);
   }
 
   public async renameRoom(name: string) {
@@ -583,12 +671,15 @@ export class SocketService {
     if (!state) return;
 
     const currentLabels = state.signerLabels || {};
-    const signers = this.signers();
+    const fingerprints = new Set<string>([
+      ...this.signers().map((s) => s.fingerprint),
+      ...this.keyOrigins().map((k) => k.fingerprint),
+    ]);
 
-    signers.forEach((signer) => {
-      if (currentLabels[signer.fingerprint] === undefined) {
-        const savedName = this.getLocalLabel(signer.fingerprint);
-        if (savedName) this.updateSignerLabel(signer.fingerprint, savedName);
+    fingerprints.forEach((fp) => {
+      if (currentLabels[fp] === undefined) {
+        const savedName = this.getLocalLabel(fp);
+        if (savedName) this.updateSignerLabel(fp, savedName);
       }
     });
   }

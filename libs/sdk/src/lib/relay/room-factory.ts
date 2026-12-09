@@ -1,5 +1,6 @@
 import { EncryptionEngine } from '../crypto/encryption-engine';
 import { v4 as uuidv4 } from 'uuid';
+import { DescriptorPolicy } from '../types/client-events'
 
 /**
  * Data payload returned upon room production. Separates records intended for local integration
@@ -27,6 +28,8 @@ export interface RoomCreationPayload {
     encryptedPsbt?: string;
     /** The descriptor encrypted. */
     encryptedDescriptor?: string;
+
+    encryptedDescriptorPolicy?: string;
     /** The base64-encoded encrypted string format of the administrative access token. */
     adminToken: string;
     /** The target blockchain environment constraints configuration. */
@@ -123,6 +126,7 @@ export class RoomFactory {
     roomName: string = 'Untitled Wallet Setup',
     protocolVersion: string = '2.0.0',
     initialDescriptor?: string,
+    descriptorPolicy?: DescriptorPolicy,
   ): Promise<RoomCreationPayload> {
     const encryptionKey = await engine.generateKey();
     const roomId =
@@ -149,17 +153,22 @@ export class RoomFactory {
       : undefined;
     const expectedPass = await engine.blindData(roomId, encryptionKey);
 
+    const encryptedDescriptorPolicy = descriptorPolicy
+      ? await engine.encrypt(
+          JSON.stringify(descriptorPolicy),
+          encryptionKey,
+          `room:${roomId}|field:descriptor_policy`,
+        )
+      : undefined;
+
     return {
-      localData: {
-        roomId,
-        encryptionKey,
-        adminSecret,
-      },
+      localData: { roomId, encryptionKey, adminSecret },
       httpPayload: {
         roomId,
         expectedPass,
         roomType: 'descriptor',
         encryptedDescriptor,
+        encryptedDescriptorPolicy,
         adminToken: encryptedAdminToken,
         network,
         protocolVersion,

@@ -1,0 +1,713 @@
+<div class="grid lg:grid-cols-3 gap-8 transition-all duration-500 relative z-10"
+     [class.opacity-20]="isExpired || socket.isClosed()"
+     [class.opacity-50]="socket.status() !== 'connected' && !isExpired && !socket.isClosed()"
+     [class.pointer-events-none]="isExpired || socket.isClosed() || socket.status() !== 'connected'">
+
+  <!-- LEFT 2 COLUMNS: 3-CARD STACK MATCHING PSBT ROOM -->
+  <div class="lg:col-span-2 space-y-6">
+
+    <!-- CARD 1: DESCRIPTOR PROPOSAL (MIRRORS TRANSACTION PROPOSAL) -->
+    <div id="card-descriptor-proposal" class="bg-brand-card border border-brand-card-border rounded-xl p-6 relative overflow-hidden">
+
+      <!-- Faded Brand Watermark -->
+      <div class="absolute top-10 right-0 p-4 opacity-10 pointer-events-none">
+        <img [src]="configService.config().logoUrl" class="w-24 h-24 object-contain" alt="Brand Watermark" />
+      </div>
+
+      <div class="flex justify-between items-center mb-4 relative z-20">
+        <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2">
+          Descriptor Proposal
+        </h2>
+
+        <button id="btn-reveal-descriptor-proposal"
+                type="button"
+                (click)="toggleProposalPrivacy.emit()"
+                class="p-2 rounded-lg hover:bg-brand-card-border/50 transition-colors flex items-center gap-2 cursor-pointer"
+                [class.text-amber-500]="!hideProposal"
+                [class.text-brand-text-muted]="hideProposal"
+                [title]="hideProposal ? 'Reveal Proposal' : 'Hide Proposal'">
+          @if (hideProposal) {
+            <svg lucideEyeOff class="w-5 h-5"></svg>
+          } @else {
+            <svg lucideEye class="w-5 h-5"></svg>
+          }
+        </button>
+      </div>
+
+      <div class="transition-all duration-300 relative z-10"
+           [class.blur-md]="hideProposal"
+           [class.opacity-30]="hideProposal"
+           [class.select-none]="hideProposal"
+           [class.pointer-events-none]="hideProposal">
+
+        <div class="flex flex-wrap justify-between items-end gap-4">
+          <div>
+            @if (isCustomMode()) {
+              <div class="text-4xl font-bold text-brand-text mb-1">
+                Custom <span class="text-brand-text-muted text-xl">Policy</span>
+              </div>
+              <div class="text-brand-accent text-sm font-mono font-medium">
+                {{ expectedCosigners() }} {{ expectedCosigners() === 1 ? 'Cosigner Key' : 'Cosigner Keys' }} &middot; {{ scriptTypeLabel() }}
+              </div>
+            } @else {
+              <div class="text-4xl font-bold text-brand-text mb-1">
+                {{ policy()?.threshold || 2 }}-of-{{ expectedCosigners() }} <span class="text-brand-text-muted text-xl">Quorum</span>
+              </div>
+              <div class="text-brand-accent text-sm font-mono font-medium">
+                {{ scriptTypeLabel() }}
+              </div>
+            }
+          </div>
+
+          <div class="text-right">
+            <div class="text-brand-text-muted text-sm flex items-center justify-end gap-1.5 mb-1">
+              Checksum
+              <span class="bg-blue-500/10 text-blue-400 border border-blue-500/30 text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded">
+                {{ scriptTypeBadge() }}
+              </span>
+            </div>
+            <div class="text-xl font-bold text-white font-mono">
+              @if (activeChecksum(); as checksum) {
+                #{{ checksum }}
+              } @else {
+                Pending
+              }
+            </div>
+            <div class="text-brand-accent text-xs font-mono font-medium mt-0.5">
+              {{ socket.keyOrigins().length }}/{{ expectedCosigners() }} Keys &middot; {{ socket.descriptorProgress().attestationsCount }}/{{ expectedCosigners() }} Attested
+            </div>
+          </div>
+        </div>
+
+        <!-- Warning Banner (Mirrors Timelock Alert in PSBT) -->
+        @if (activeDescriptor() && unpublishedKeys().length > 0) {
+          <div class="mt-6 w-full bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 flex items-start gap-3">
+            <svg lucideAlertTriangle class="w-5 h-5 text-amber-500 shrink-0"></svg>
+            <div>
+              <p class="text-xs font-bold text-amber-500 uppercase tracking-wide">Descriptor Update Pending</p>
+              <p class="text-xs text-amber-200/80 leading-relaxed mt-0.5">
+                @if (socket.isCoordinator()) {
+                  <strong>{{ unpublishedKeys().length }} new cosigner key(s) uploaded</strong> — click
+                  <strong>Publish Canonical Descriptor</strong> in Signer Actions to include them before cosigners attest.
+                } @else {
+                  Waiting for the Coordinator to publish an updated descriptor containing all {{ socket.keyOrigins().length }} cosigner keys.
+                }
+              </p>
+            </div>
+          </div>
+        }
+      </div>
+
+      @if (hideProposal) {
+        <div class="absolute inset-0 flex items-center justify-center z-10">
+          <button type="button"
+                  (click)="toggleProposalPrivacy.emit()"
+                  class="bg-brand-card-border/90 text-brand-text hover:bg-brand-card-border px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 border border-brand-card-border shadow-xl backdrop-blur-sm mt-8 transition-colors cursor-pointer">
+            <svg lucideEyeOff class="w-3.5 h-3.5"></svg>
+            Hidden for Privacy
+          </button>
+        </div>
+      }
+    </div>
+
+    <!-- CARD 2: SIGNER ACTIONS (MIRRORS PSBT SIGNER ACTIONS) -->
+    <div id="card-descriptor-actions" class="bg-brand-card border border-brand-card-border rounded-xl p-6">
+
+      <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2 mb-4">Signer Actions</h2>
+
+      <!-- 2-Step Progress Indicator for Standard Ceremonies (Mirrors MuSig2 Indicator) -->
+      @if (!isCustomMode()) {
+        @let isStep1 = !activeDescriptor() || unpublishedKeys().length > 0;
+        @let allDone = socket.descriptorProgress().allAttested;
+
+        <div class="mb-5 pb-4 border-b border-brand-card-border/60">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-accent flex items-center gap-1.5">
+              @if (allDone) {
+                <span>Ceremony Complete · All Cosigners Attested</span>
+              } @else if (isStep1) {
+                <span>Step 1 of 2 · Collect Key Origins &amp; Publish</span>
+              } @else {
+                <span>Step 2 of 2 · Verify &amp; Attest Canonical Descriptor</span>
+              }
+            </span>
+            <span class="text-[10px] font-mono text-brand-text-muted">
+              {{ isStep1 ? (socket.keyOrigins().length + '/' + expectedCosigners()) : (socket.descriptorProgress().attestationsCount + '/' + expectedCosigners()) }}
+            </span>
+          </div>
+
+          <div class="flex items-center">
+            <!-- Step 1 Node -->
+            <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 border-brand-accent transition-all duration-500"
+                 [class.bg-brand-accent/20]="isStep1"
+                 [class.bg-brand-accent]="!isStep1">
+              @if (isStep1) {
+                <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
+              } @else {
+                <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
+              }
+            </div>
+
+            <!-- Connector Line -->
+            <div class="w-10 h-0.5 bg-brand-card-border overflow-hidden relative">
+              <div class="h-full bg-brand-accent transition-all duration-700 ease-in-out"
+                   [class.w-0]="isStep1"
+                   [class.w-full]="!isStep1"></div>
+            </div>
+
+            <!-- Step 2 Node -->
+            <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 transition-all duration-500"
+                 [class.border-brand-card-border]="isStep1"
+                 [class.bg-brand-bg]="isStep1"
+                 [class.border-brand-accent]="!isStep1"
+                 [class.bg-brand-accent/20]="!isStep1 && !allDone"
+                 [class.bg-brand-accent]="allDone">
+              @if (!isStep1 && !allDone) {
+                <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
+              } @else if (allDone) {
+                <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
+              }
+            </div>
+          </div>
+
+          @if (!isStep1 && !allDone) {
+            <div class="mt-3 p-2.5 rounded-lg bg-brand-accent/10 border border-brand-accent/30 flex items-center gap-2 text-xs text-brand-accent font-medium animate-in fade-in slide-in-from-top-2 duration-300">
+              <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
+              <span>Canonical descriptor published! Cosigners can now verify and attest in the Signers panel.</span>
+            </div>
+          }
+        </div>
+      }
+
+      <!-- 2-Column Top Action Bar -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+        <!-- Column 1: Export Canonical Descriptor -->
+        <div class="flex flex-col gap-2" [class.opacity-50]="!activeDescriptor()">
+          <div class="text-xs text-brand-text-muted mb-1">1. Export Wallet Descriptor</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-copy-descriptor"
+                    type="button"
+                    (click)="!canExport() || !activeDescriptor() ? null : copyDescriptor()"
+                    [disabled]="!canExport() || !activeDescriptor()"
+                    class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    [class]="!canExport() ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                    [title]="!canExport() ? 'Your role restricts descriptor exports.' : !activeDescriptor() ? 'Waiting for canonical descriptor.' : ''">
+              @if (!canExport()) {
+                <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+              } @else if (copiedDescriptor()) {
+                <svg lucideCheck class="mr-2 text-brand-accent w-[18px] h-[18px]"></svg>
+              } @else {
+                <svg lucideCopy class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
+              }
+              {{ copiedDescriptor() ? 'Copied' : 'Copy Text' }}
+            </button>
+
+            <button id="btn-download-descriptor"
+                    type="button"
+                    (click)="!canExport() || !activeDescriptor() ? null : downloadDescriptor()"
+                    [disabled]="!canExport() || !activeDescriptor()"
+                    class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    [class]="!canExport() ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
+                    [title]="!canExport() ? 'Your role restricts descriptor exports.' : !activeDescriptor() ? 'Waiting for canonical descriptor.' : ''">
+              @if (!canExport()) {
+                <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+              } @else {
+                <svg lucideDownloadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
+              }
+              Download .txt
+            </button>
+          </div>
+        </div>
+
+        <!-- Column 2: Coordinator Publish / Ceremony Status -->
+        <div class="flex flex-col gap-2">
+          <div class="text-xs text-brand-text-muted mb-1">
+            {{ isCustomMode() ? '2. Verification Status' : '2. Publish Canonical Descriptor' }}
+          </div>
+
+          @if (socket.isCoordinator() && readyToPublish()) {
+            <button id="btn-publish-descriptor"
+                    type="button"
+                    (click)="publishFromCollectedKeys()"
+                    [disabled]="isPublishing()"
+                    class="w-full p-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-sm rounded-lg transition shadow-lg shadow-brand-accent/20 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+              @if (isPublishing()) {
+                <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Publishing...
+              } @else {
+                <svg lucideShield class="w-4 h-4"></svg>
+                Publish {{ policy()?.threshold }}-of-{{ expectedCosigners() }} Descriptor
+              }
+            </button>
+          } @else if (socket.descriptorProgress().allAttested) {
+            <div class="flex items-center justify-center p-3 border border-emerald-500/30 rounded-lg bg-emerald-500/10 text-emerald-400 text-sm font-medium gap-2">
+              <svg lucideShieldCheck class="w-4 h-4"></svg>
+              All Cosigners Attested
+            </div>
+          } @else if (activeDescriptor()) {
+            <div class="flex items-center justify-center p-3 border border-brand-card-border rounded-lg bg-brand-bg text-brand-text-muted text-sm font-medium gap-2">
+              <svg lucideCheckCircle class="w-4 h-4 text-brand-accent"></svg>
+              Descriptor Active &middot; Awaiting Attestations
+            </div>
+          } @else if (isRoomFullOfKeys()) {
+            <div class="flex items-center justify-center p-3 border border-brand-card-border rounded-lg bg-brand-bg text-brand-text-muted text-sm font-medium gap-2">
+              <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg>
+              Waiting for Coordinator to Publish
+            </div>
+          } @else {
+            <div class="flex items-center justify-center p-3 border border-brand-card-border rounded-lg bg-brand-bg text-brand-text-muted text-sm font-medium gap-2">
+              <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg>
+              Collecting Keys ({{ socket.keyOrigins().length }} / {{ expectedCosigners() }})
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Inline Key Contribution / Standard Attest / Custom Attest -->
+      @if (!socket.descriptorProgress().allAttested) {
+        @if (isCustomMode()) {
+          <div id="card-custom-attest" class="mt-6 pt-5 border-t border-brand-card-border/60">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-brand-text">Verify &amp; Attest Your Key</span>
+              <span class="text-[11px] font-mono text-brand-text-muted">
+                {{ socket.descriptorProgress().attestationsCount }} / {{ expectedCosigners() }} Attested
+              </span>
+            </div>
+            <p class="text-xs text-brand-text-muted mb-3">
+              Paste your hardware wallet's key-origin expression to locally verify it exists in the descriptor below and record your attestation.
+            </p>
+
+            <div class="space-y-3">
+              <textarea id="input-custom-attest-key" rows="2"
+                        [ngModel]="customAttestInput()" (ngModelChange)="customAttestInput.set($event)"
+                        [disabled]="!canUpload() || isAttesting()"
+                        placeholder="[a1b2c3d4/48h/0h/0h/2h]xpub6D..."
+                        class="w-full bg-brand-bg border border-brand-card-border text-brand-text rounded-lg p-3 font-mono text-xs outline-none focus:border-brand-accent resize-none disabled:opacity-50"></textarea>
+
+              <button id="btn-custom-attest"
+                      type="button"
+                      (click)="attestFromKeyOrigin()"
+                      [disabled]="!canUpload() || !customAttestInput().trim() || isAttesting()"
+                      class="w-full py-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+                @if (!canUpload()) {
+                  <svg lucideLock class="w-4 h-4"></svg> Restricted
+                } @else if (isAttesting()) {
+                  <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Verifying &amp; Attesting...
+                } @else {
+                  <svg lucideShieldCheck class="w-4 h-4"></svg> Verify Key &amp; Attest Descriptor
+                }
+              </button>
+            </div>
+          </div>
+        } @else if (!isRoomFullOfKeys()) {
+          <div id="card-upload-key-origin" class="mt-6 pt-5 border-t border-brand-card-border/60">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-brand-text">Contribute Key Origin (Xpub)</span>
+              <span class="text-xs font-mono font-bold text-brand-accent">
+                {{ socket.keyOrigins().length }} / {{ expectedCosigners() }} Keys
+              </span>
+            </div>
+            <p class="text-xs text-brand-text-muted mb-3">
+              Paste your hardware wallet's key-origin expression. It is end-to-end encrypted before leaving your browser.
+            </p>
+
+            <div class="space-y-3">
+              <textarea id="input-key-origin" rows="2"
+                        [ngModel]="keyOriginInput()" (ngModelChange)="keyOriginInput.set($event)"
+                        [disabled]="!canUpload() || isSubmittingKey()"
+                        placeholder="[a1b2c3d4/48h/0h/0h/2h]xpub6D..."
+                        class="w-full bg-brand-bg border border-brand-card-border text-brand-text rounded-lg p-3 font-mono text-xs outline-none focus:border-brand-accent resize-none disabled:opacity-50"></textarea>
+
+              <div class="flex flex-col sm:flex-row gap-3">
+                <input id="input-key-origin-label" type="text" maxlength="64"
+                       [ngModel]="deviceLabelInput()" (ngModelChange)="deviceLabelInput.set($event)"
+                       [disabled]="!canUpload() || isSubmittingKey()"
+                       placeholder="Optional device label (e.g. Alice Coldcard)"
+                       class="flex-1 bg-brand-bg border border-brand-card-border text-brand-text rounded-lg px-3 py-2.5 text-xs outline-none focus:border-brand-accent disabled:opacity-50" />
+
+                <button id="btn-submit-key-origin"
+                        type="button"
+                        (click)="submitKeyOrigin()"
+                        [disabled]="!canUpload() || !keyOriginInput().trim() || isSubmittingKey()"
+                        class="px-5 py-2.5 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-xs rounded-lg transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+                  @if (!canUpload()) {
+                    <svg lucideLock class="w-4 h-4"></svg> Restricted
+                  } @else if (isSubmittingKey()) {
+                    <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Uploading...
+                  } @else {
+                    <svg lucideUploadCloud class="w-4 h-4"></svg> Upload Key Origin
+                  }
+                </button>
+              </div>
+            </div>
+          </div>
+        } @else if (activeDescriptor() && unpublishedKeys().length === 0) {
+          <div id="card-standard-attest" class="mt-6 pt-5 border-t border-brand-card-border/60">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-brand-text">Verify &amp; Attest Your Key</span>
+              <span class="text-[11px] font-mono text-brand-text-muted">
+                {{ socket.descriptorProgress().attestationsCount }} / {{ expectedCosigners() }} Attested
+              </span>
+            </div>
+
+            @if (myAttestableKeys().length > 0 && canUpload()) {
+              <p class="text-xs text-brand-text-muted mb-3">
+                Confirm your fingerprint, derivation path, and quorum policy in Descriptor Details below, then attest to record your approval.
+              </p>
+              <div class="space-y-2">
+                @for (k of myAttestableKeys(); track k.fingerprint) {
+                  <button [id]="'btn-attest-' + k.fingerprint"
+                          type="button"
+                          (click)="attestKey(k.fingerprint)"
+                          [disabled]="isAttesting()"
+                          class="w-full py-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+                    @if (isAttesting()) {
+                      <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Submitting...
+                    } @else {
+                      <svg lucideShieldCheck class="w-4 h-4"></svg>
+                      Attest as {{ getSignerLabel(k) || 'Signer' }} ({{ k.fingerprint }})
+                    }
+                  </button>
+                }
+              </div>
+            } @else if (myFingerprints().length > 0) {
+              <div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2.5 text-xs text-emerald-400">
+                <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
+                <span>Your key origin has been attested. Waiting for remaining cosigners to attest.</span>
+              </div>
+            } @else {
+              <p class="text-xs text-brand-text-muted">
+                Waiting for each cosigner to verify and attest from the session where they uploaded their key origin.
+              </p>
+            }
+          </div>
+        }
+      }
+    </div>
+
+    <!-- CARD 3: DESCRIPTOR DETAILS (MIRRORS TRANSACTION DETAILS) -->
+    <div id="card-descriptor-details" class="relative bg-brand-card border border-brand-card-border rounded-xl p-5 min-h-[400px] overflow-hidden">
+
+      <div class="flex justify-between items-center mb-4 relative z-20">
+        <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2">
+          Descriptor Details
+        </h2>
+
+        <button id="btn-reveal-descriptor-details"
+                type="button"
+                (click)="!canViewDetails() ? null : toggleDetailsPrivacy.emit()"
+                class="p-2 rounded-lg hover:bg-brand-card-border/50 transition-colors flex items-center gap-2"
+                [class.cursor-pointer]="canViewDetails()"
+                [class.cursor-not-allowed]="!canViewDetails()"
+                [class.text-amber-500]="!hideDetails && canViewDetails()"
+                [class.text-brand-text-muted]="hideDetails || !canViewDetails()"
+                [title]="!canViewDetails() ? 'Your role restricts viewing details.' : hideDetails ? 'Reveal Details' : 'Hide Details'">
+          @if (!canViewDetails()) {
+            <svg lucideLock class="w-5 h-5 text-rose-500/50"></svg>
+          } @else if (hideDetails) {
+            <svg lucideEyeOff class="w-5 h-5"></svg>
+          } @else {
+            <svg lucideEye class="w-5 h-5"></svg>
+          }
+        </button>
+      </div>
+
+      <div class="transition-all duration-300"
+           [class.blur-md]="hideDetails || !canViewDetails()"
+           [class.opacity-30]="hideDetails || !canViewDetails()"
+           [class.select-none]="hideDetails || !canViewDetails()"
+           [class.pointer-events-none]="hideDetails || !canViewDetails()">
+
+        <!-- Top Monospace Box (Mirrors Transaction ID Box) -->
+        <div class="mb-4 bg-brand-bg border border-brand-card-border rounded-lg p-3 flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] uppercase tracking-widest text-brand-text-muted font-bold">
+              Canonical Descriptor
+            </span>
+            @if (activeChecksum(); as checksum) {
+              <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-brand-accent/10 border border-brand-accent/30 text-brand-accent">
+                #{{ checksum }}
+              </span>
+            }
+          </div>
+
+          <div class="flex items-start justify-between gap-3 group">
+            @if (activeDescriptor(); as desc) {
+              <span class="font-mono text-xs text-brand-text break-all leading-relaxed"
+                    [class.select-all]="canViewDetails()">
+                {{ !canViewDetails() ? '••••••••••••••••••••••••••••••••••••••••' : desc }}
+              </span>
+
+              <button type="button"
+                      (click)="!canViewDetails() || !canExport() ? null : copyDescriptor()"
+                      [disabled]="!canViewDetails() || !canExport()"
+                      class="relative group/tooltip shrink-0 mt-0.5 focus:outline-none cursor-pointer disabled:opacity-0">
+                @if (copiedDescriptor()) {
+                  <svg lucideCheck class="w-4 h-4 transition-all duration-300 text-brand-accent scale-110"></svg>
+                } @else {
+                  <svg lucideCopy class="w-4 h-4 transition-all duration-300 text-brand-text-muted group-hover:text-brand-text"></svg>
+                }
+                <div class="absolute -top-9 left-1/2 -translate-x-1/2 bg-brand-card-border text-brand-text text-[10px] font-bold px-2.5 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-brand-card-border shadow-xl z-[100]">
+                  {{ copiedDescriptor() ? 'Copied!' : 'Copy Descriptor' }}
+                </div>
+              </button>
+            } @else {
+              <span class="font-mono text-xs text-brand-text-muted">
+                @if (isRoomFullOfKeys()) {
+                  All key origins collected — waiting for Coordinator to publish descriptor...
+                } @else {
+                  Pending key origin collection ({{ socket.keyOrigins().length }} / {{ expectedCosigners() }})...
+                }
+              </span>
+            }
+          </div>
+        </div>
+
+        <!-- Tabs (Mirrors Inputs / Outputs Tab Switcher) -->
+        <div class="w-full flex bg-brand-bg p-1 rounded-lg border border-brand-card-border mb-4">
+          <button id="btn-tab-key-origins"
+                  type="button"
+                  (click)="detailsTab.set('keys')"
+                  class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  [class.bg-brand-accent]="detailsTab() === 'keys'"
+                  [class.text-brand-bg]="detailsTab() === 'keys'"
+                  [class.text-brand-text-muted]="detailsTab() !== 'keys'"
+                  [class.hover:text-brand-text]="detailsTab() !== 'keys'">
+            Key Origins ({{ socket.keyOrigins().length }})
+          </button>
+          <button id="btn-tab-raw-descriptor"
+                  type="button"
+                  (click)="detailsTab.set('raw')"
+                  class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  [class.bg-brand-accent]="detailsTab() === 'raw'"
+                  [class.text-brand-bg]="detailsTab() === 'raw'"
+                  [class.text-brand-text-muted]="detailsTab() !== 'raw'"
+                  [class.hover:text-brand-text]="detailsTab() !== 'raw'">
+            Policy &amp; Checksum
+          </button>
+        </div>
+
+        @if (detailsTab() === 'keys') {
+          <!-- Search Bar (Mirrors Address Search) -->
+          <div class="mb-4 relative flex items-center">
+            <svg lucideSearch class="w-4 h-4 text-brand-text-muted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"></svg>
+            <input type="text"
+                   [ngModel]="keySearchQuery()"
+                   (ngModelChange)="keySearchQuery.set($event)"
+                   placeholder="Search key origins by label, fingerprint, path, or xpub..."
+                   class="w-full bg-brand-bg border border-brand-card-border text-brand-text text-xs rounded-lg block py-2.5 pr-20 pl-10 outline-none focus:border-brand-accent/50 transition" />
+            <div class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-brand-text-muted bg-brand-card px-2 py-0.5 rounded border border-brand-card-border pointer-events-none"
+                 title="Filtered Results">
+              {{ filteredKeyOrigins().length }}
+            </div>
+          </div>
+
+          <!-- Itemized Key Origin Cards (Mirrors Input / Output Cards) -->
+          <div class="space-y-3 overflow-y-auto max-h-[400px] pr-2 custom-scrollbar">
+            @for (k of filteredKeyOrigins(); track k.fingerprint) {
+              @let attested = isKeyAttested(k.fingerprint);
+              @let keyLabel = getSignerLabel(k);
+
+              <div class="flex flex-col sm:flex-row items-stretch bg-brand-bg rounded-xl border transition-all overflow-hidden"
+                   [class.border-emerald-500]="attested"
+                   [class.border-brand-card-border]="!attested">
+
+                <!-- Left Status Column -->
+                <div class="flex sm:flex-col items-center justify-center p-3 w-full sm:w-28 shrink-0 border-b sm:border-b-0 sm:border-r border-brand-card-border/80 gap-2 sm:gap-0">
+                  @if (attested) {
+                    <svg lucideShieldCheck class="w-5 h-5 text-emerald-500 sm:mb-1.5"></svg>
+                    <span class="text-[9px] font-bold text-emerald-500 uppercase tracking-wider text-center">Attested Key</span>
+                  } @else {
+                    <svg lucideShieldAlert class="w-5 h-5 text-brand-text-muted sm:mb-1.5"></svg>
+                    <span class="text-[9px] font-bold text-brand-text-muted uppercase tracking-wider text-center">Pending Key</span>
+                  }
+                </div>
+
+                <!-- Right Details Column -->
+                <div class="flex flex-col gap-2 flex-1 min-w-0 p-3">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs text-brand-text bg-brand-card px-3 py-1 rounded border border-brand-card-border font-medium shadow-sm">
+                      @if (keyLabel) {
+                        <span class="font-bold">{{ keyLabel }}</span>
+                      } @else {
+                        <span class="text-brand-text-muted">Key #{{ $index + 1 }}</span>
+                      }
+                    </span>
+
+                    <span class="text-[9px] uppercase tracking-wider font-mono font-bold px-2 py-0.5 rounded border border-cyan-500/30 bg-cyan-500/10 text-cyan-400">
+                      {{ k.fingerprint }}
+                    </span>
+
+                    <span class="text-[9px] font-mono font-bold px-2 py-0.5 rounded border border-purple-500/30 bg-purple-500/10 text-purple-400">
+                      {{ k.derivationPath }}
+                    </span>
+                  </div>
+                  </div>
+
+                  <!-- Extended Public Key Box -->
+                  <div class="flex items-center justify-between bg-brand-card border border-brand-card-border rounded-lg pl-3 pr-3 py-2 group">
+                    <span class="font-mono text-[10px] sm:text-[11px] break-all mr-2 flex-1 leading-relaxed"
+                          [class.select-all]="canViewDetails()">
+                      @if (!canViewDetails()) {
+                        <span class="text-brand-text-muted">••••••••••••••••••••••••••••••••••••••••</span>
+                      } @else {
+                        <span class="text-brand-accent font-bold">{{ splitXpub(k.xpub).prefix }}</span><span class="text-brand-text-muted">{{ splitXpub(k.xpub).body }}</span><span class="text-brand-accent font-bold">{{ splitXpub(k.xpub).suffix }}</span>
+                      }
+                    </span>
+
+                    <button type="button"
+                            (click)="!canViewDetails() ? null : copyXpub(k)"
+                            [disabled]="!canViewDetails()"
+                            class="relative group/tooltip shrink-0 focus:outline-none cursor-pointer disabled:opacity-0">
+                      @if (copiedXpub() === k.fingerprint) {
+                        <svg lucideCheck class="w-4 h-4 transition-all duration-300 text-brand-accent scale-110"></svg>
+                      } @else {
+                        <svg lucideCopy class="w-4 h-4 transition-all duration-300 text-brand-text-muted group-hover:text-brand-text"></svg>
+                      }
+                      <div class="absolute -top-9 left-1/2 -translate-x-1/2 bg-brand-card-border text-brand-text text-[10px] font-bold px-2.5 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-brand-card-border shadow-xl z-[100]">
+                        {{ copiedXpub() === k.fingerprint ? 'Copied!' : 'Copy Key Origin' }}
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            } @empty {
+              @if (socket.keyOrigins().length === 0) {
+                <div class="text-center py-8 text-brand-text-muted text-sm">
+                  Waiting for cosigners to upload hardware key origins...
+                </div>
+              } @else {
+                <div class="text-center py-8 text-brand-text-muted text-sm">
+                  No key origins match your search.
+                </div>
+              }
+            }
+          </div>
+        } @else {
+          <!-- Policy & Checksum Breakdown Tab -->
+          <div class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="bg-brand-bg border border-brand-card-border rounded-xl p-3.5">
+                <div class="text-[10px] uppercase tracking-wider font-bold text-brand-text-muted mb-1">Script Type</div>
+                <div class="text-xs font-mono font-bold text-brand-text">{{ scriptTypeLabel() }}</div>
+              </div>
+              <div class="bg-brand-bg border border-brand-card-border rounded-xl p-3.5">
+                <div class="text-[10px] uppercase tracking-wider font-bold text-brand-text-muted mb-1">Quorum Policy</div>
+                <div class="text-xs font-mono font-bold text-brand-accent">
+                  @if (isCustomMode()) {
+                    Custom Script ({{ expectedCosigners() }} Keys)
+                  } @else {
+                    {{ policy()?.threshold || 2 }} of {{ expectedCosigners() }} Required
+                  }
+                </div>
+              </div>
+              <div class="bg-brand-bg border border-brand-card-border rounded-xl p-3.5">
+                <div class="text-[10px] uppercase tracking-wider font-bold text-brand-text-muted mb-1">BIP-380 Checksum</div>
+                <div class="text-xs font-mono font-bold text-brand-text">
+                  {{ activeChecksum() ? '#' + activeChecksum() : 'Not yet published' }}
+                </div>
+              </div>
+              <div class="bg-brand-bg border border-brand-card-border rounded-xl p-3.5">
+                <div class="text-[10px] uppercase tracking-wider font-bold text-brand-text-muted mb-1">Attestation Progress</div>
+                <div class="text-xs font-mono font-bold text-emerald-400">
+                  {{ socket.descriptorProgress().attestationsCount }} / {{ expectedCosigners() }} Verified
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+
+      @if (hideDetails && canViewDetails()) {
+        <div class="absolute inset-0 flex items-center justify-center z-10 mt-10">
+          <button type="button"
+                  (click)="toggleDetailsPrivacy.emit()"
+                  class="bg-brand-card-border/90 text-brand-text hover:bg-brand-card-border px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 border border-brand-card-border shadow-xl backdrop-blur-sm transition-colors cursor-pointer">
+            <svg lucideEyeOff class="w-3.5 h-3.5"></svg>
+            Hidden for Privacy
+          </button>
+        </div>
+      } @else if (!canViewDetails()) {
+        <div class="absolute inset-0 flex items-center justify-center z-10 mt-10">
+          <div class="bg-brand-card-border/90 text-brand-text-muted px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 border border-brand-card-border shadow-xl backdrop-blur-sm">
+            <svg lucideLock class="w-3.5 h-3.5 text-rose-400"></svg>
+            Restricted by Role
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+
+  <!-- RIGHT COLUMN: SHARED SIGNERS PANEL -->
+  <div class="lg:col-span-1">
+    <app-signers-panel
+      cardId="card-descriptor-signers"
+      title="Signers"
+      [statusCountText]="socket.descriptorProgress().attestationsCount + ' Attested'"
+      [signers]="descriptorSignerItems()"
+      [emptySlots]="emptySlots()"
+      emptyText="Waiting for participants to upload key origins..."
+      [isCoordinator]="socket.isCoordinator()"
+      [isBlurred]="hideSigners"
+      [canViewSigners]="socket.currentConstraints()?.canViewSigners !== false"
+      [canClaimCoordinator]="!socket.isCoordinator() && !socket.descriptorProgress().allAttested"
+      (togglePrivacy)="toggleSignersPrivacy.emit()"
+      (editLabel)="onEditSignerLabel($event)"
+      (nudge)="onNudgeSigner($event)"
+      (nudgeEmptySlot)="onNudgeEmptySlot($event)"
+      (claimCoordinator)="claimCoordinator.emit($event)">
+
+      <div panel-footer class="space-y-3">
+        @if (socket.descriptorProgress().allAttested) {
+          <div class="bg-brand-accent/10 border border-brand-accent/30 rounded-xl p-4 animate-fade-in-up">
+            <div class="flex items-center gap-3" [class.mb-4]="canExport()">
+              <div class="w-10 h-10 rounded-full bg-brand-accent flex items-center justify-center text-brand-bg shadow-lg shadow-brand-accent/20 shrink-0">
+                <svg lucideShield class="w-5 h-5"></svg>
+              </div>
+              <div>
+                <h4 class="text-brand-text font-bold text-sm">Descriptor Verified</h4>
+                <p class="text-brand-accent text-xs">
+                  {{ canExport() ? 'All cosigners attested · Ready to export' : 'All cosigners attested · Export restricted by role' }}
+                </p>
+              </div>
+            </div>
+
+            @if (canExport()) {
+              <div class="grid grid-cols-2 gap-3">
+                <button type="button"
+                        (click)="copyDescriptor()"
+                        class="py-2 px-3 bg-brand-card-border/50 hover:bg-brand-card-border text-brand-text text-xs font-bold rounded-lg border border-brand-card-border transition flex items-center justify-center gap-2 cursor-pointer">
+                  @if (copiedDescriptor()) {
+                    <svg lucideCheck class="w-3 h-3 text-brand-accent"></svg> Copied
+                  } @else {
+                    <svg lucideCopy class="w-3 h-3"></svg> Copy
+                  }
+                </button>
+                <button type="button"
+                        (click)="downloadDescriptor()"
+                        class="py-2 px-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg text-xs font-bold rounded-lg transition flex items-center justify-center gap-2 cursor-pointer">
+                  <svg lucideDownload class="w-3 h-3"></svg> Download .txt
+                </button>
+              </div>
+            }
+          </div>
+        } @else {
+          <button disabled
+                  class="w-full py-3.5 px-4 bg-brand-card-border text-brand-text-muted font-bold text-xs rounded-xl border border-brand-card-border cursor-not-allowed flex items-center justify-center gap-2">
+            <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg>
+            @if (!activeDescriptor()) {
+              @if (isRoomFullOfKeys()) {
+                <span>Waiting for Coordinator to Publish Descriptor</span>
+              } @else {
+                <span>Waiting for Key Origins ({{ socket.keyOrigins().length }} / {{ expectedCosigners() }})</span>
+              }
+            } @else {
+              <span>Waiting for Attestations ({{ socket.descriptorProgress().attestationsCount }} / {{ expectedCosigners() }})</span>
+            }
+          </button>
+        }
+      </div>
+    </app-signers-panel>
+  </div>
+</div>

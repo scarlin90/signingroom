@@ -3,15 +3,20 @@
  * Licensed under the GNU Affero General Public License v3.0
  */
 
-import { Component, OnInit, signal, inject, HostListener, Input } from '@angular/core';
+import { Component, OnInit, signal, inject, HostListener, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule, ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { PsbtUtils, PsbtAnalysis, EncryptionEngine } from '@signing-room/sdk';
+import {
+  PsbtUtils,
+  PsbtAnalysis,
+  EncryptionEngine,
+  DescriptorUtils,
+  DescriptorScriptType,
+} from '@signing-room/sdk';
 import { ConfigService } from '../../services/config/config.service';
 
 import {
-  LucideZap,
   LucideCheck,
   LucideLoader2,
   LucideX,
@@ -20,7 +25,6 @@ import {
   LucideAlertTriangle,
   LucideShield,
   LucideKey,
-  LucideUsers,
   LucideEye,
   LucideEyeOff,
   LucideQrCode,
@@ -33,6 +37,8 @@ import { SocketService } from '../../services/socket/socket.service';
 
 const NETWORKS = ['bitcoin', 'testnet', 'signet'] as const;
 type Network = (typeof NETWORKS)[number];
+
+export type CreateScriptSelection = DescriptorScriptType | 'custom';
 
 @Component({
   selector: 'app-create',
@@ -52,6 +58,7 @@ type Network = (typeof NETWORKS)[number];
     LucideEyeOff,
     LucideQrCode,
     LucideEdit2,
+    LucideKey,
   ],
   templateUrl: './create.component.html',
   providers: [EncryptionEngine],
@@ -79,6 +86,62 @@ export class CreateComponent implements OnInit {
   public showCreateModal = signal(false);
   public isLoading = signal(false);
   public errorMessage = signal<string | null>(null);
+
+  // --- Descriptor Room ---
+  public showCreateDescriptorModal = signal(false);
+  public selectedScriptType = signal<CreateScriptSelection>('wsh-sortedmulti');
+  public quorumThreshold = signal(2);
+  public totalCosigners = signal(3);
+  public customDescriptorInput = signal('');
+  public descriptorError = signal<string | null>(null);
+
+  public readonly scriptTypes: {
+    value: CreateScriptSelection;
+    label: string;
+    hint: string;
+    maxKeys: number;
+    fixedQuorum?: boolean;
+  }[] = [
+    { value: 'sh-sortedmulti', label: 'Legacy', hint: 'sh(sortedmulti) · Max 15 keys', maxKeys: 15 },
+    { value: 'sh-wsh-sortedmulti', label: 'Nested SegWit', hint: 'sh(wsh(sortedmulti)) · Max 15 keys', maxKeys: 15 },
+    { value: 'wsh-sortedmulti', label: 'SegWit', hint: 'wsh(sortedmulti) · Max 20 keys', maxKeys: 20 },
+    { value: 'tr-sortedmulti_a', label: 'Taproot', hint: 'tr(sortedmulti_a) · M-of-N (Max 100)', maxKeys: 100 },
+    { value: 'tr-musig', label: 'Taproot MuSig2', hint: 'tr(musig) · N-of-N (Max 100)', maxKeys: 100, fixedQuorum: true },
+    { value: 'custom', label: 'Custom', hint: 'Miniscript / Hybrid / Import', maxKeys: 100 },
+  ];
+
+  public isCustomMode = computed(() => this.selectedScriptType() === 'custom');
+
+  public isFixedQuorum = computed(() => {
+    const selected = this.scriptTypes.find((s) => s.value === this.selectedScriptType());
+    return Boolean(selected?.fixedQuorum);
+  });
+
+  public maxAllowedCosigners = computed(() => {
+    const selected = this.scriptTypes.find((s) => s.value === this.selectedScriptType());
+    return selected?.maxKeys || 20;
+  });
+
+  public customDescriptorPreview = computed(() => {
+    const raw = this.customDescriptorInput().trim();
+    if (!raw) return null;
+    const validation = DescriptorUtils.validateDescriptor(raw);
+    if (!validation.valid) {
+      return { valid: false as const, error: validation.error || 'Invalid descriptor.' };
+    }
+    const keys = DescriptorUtils.extractKeyOrigins(raw);
+    if (keys.length === 0) {
+      return {
+        valid: false as const,
+        error: 'Descriptor must include at least one key origin ([fingerprint/path]xpub) so cosigners can attest.',
+      };
+    }
+    return {
+      valid: true as const,
+      checksum: validation.checksum!,
+      cosignerCount: keys.length,
+    };
+  });
 
   // --- EMBED PROPERTIES ---
   public isEmbedded = false;
@@ -137,7 +200,6 @@ export class CreateComponent implements OnInit {
 
   ngOnInit() {
     this.viewMode = (this.route.snapshot.queryParamMap.get('view') as any) || 'default';
-
     this.expectedHost = this.route.snapshot.queryParamMap.get('host') || '';
 
     if (typeof window !== 'undefined') {
@@ -169,15 +231,13 @@ export class CreateComponent implements OnInit {
   async launchRoom() {
     this.isLoading.set(true);
     try {
-      // Detect if the PSBT contains BIP 373 Participant Pubkey fields
       const detectedProtocol = PsbtUtils.detectProtocol(this.rawHex);
 
-      // Explicitly pass the detected protocol to the SDK
       const { payload: createRoomPayload, defaultRoleToken } = await this.socket.sdk.createRoom(
         this.rawHex,
         this.selectedNetwork(),
         'Untitled Room',
-        detectedProtocol // <-- This ensures 'musig2' is sent to the server
+        detectedProtocol,
       );
 
       const encryptedToken = await this.encryptionEngine.encrypt(
@@ -204,6 +264,92 @@ export class CreateComponent implements OnInit {
     }
   }
 
+  selectScriptType(type: CreateScriptSelection) {
+    this.selectedScriptType.set(type);
+    this.descriptorError.set(null);
+    if (type === 'custom') return;
+
+    const max = this.maxAllowedCosigners();
+    if (this.totalCosigners() > max) {
+      this.totalCosigners.set(max);
+    }
+    if (type === 'tr-musig') {
+      this.quorumThreshold.set(this.totalCosigners());
+    }
+  }
+
+  updateTotalCosigners(n: number) {
+    const max = this.maxAllowedCosigners();
+    const clamped = Math.min(max, Math.max(2, Number(n) || 2));
+    this.totalCosigners.set(clamped);
+    if (this.selectedScriptType() === 'tr-musig' || this.quorumThreshold() > clamped) {
+      this.quorumThreshold.set(clamped);
+    }
+  }
+
+  updateQuorumThreshold(m: number) {
+    const clamped = Math.min(this.totalCosigners(), Math.max(1, Number(m) || 1));
+    this.quorumThreshold.set(clamped);
+  }
+
+  async launchDescriptorRoom() {
+    this.descriptorError.set(null);
+
+    let initialDescriptor: string | undefined;
+    let total = this.totalCosigners();
+    let threshold =
+      this.selectedScriptType() === 'tr-musig'
+        ? total
+        : Math.min(Math.max(1, this.quorumThreshold()), total);
+
+    if (this.isCustomMode()) {
+      const preview = this.customDescriptorPreview();
+      if (!preview || !preview.valid) {
+        this.descriptorError.set(
+          preview?.error || 'Paste a valid Bitcoin output descriptor with key origins.',
+        );
+        return;
+      }
+      initialDescriptor = DescriptorUtils.addChecksum(this.customDescriptorInput().trim());
+      total = preview.cosignerCount;
+      threshold = 0;
+    }
+
+    this.isLoading.set(true);
+    try {
+      const { payload: createRoomPayload, defaultRoleToken } =
+        await this.socket.createDescriptorRoom(
+          this.selectedNetwork(),
+          'Untitled Room',
+          initialDescriptor,
+          { scriptType: this.selectedScriptType(), threshold, totalCosigners: total },
+        );
+
+      const encryptedToken = await this.encryptionEngine.encrypt(
+        createRoomPayload.httpPayload.adminToken,
+        createRoomPayload.localData.encryptionKey,
+      );
+
+      sessionStorage.setItem(`admin_token_${createRoomPayload.localData.roomId}`, encryptedToken);
+      this.dispatcher.emitRoomCreated(createRoomPayload.localData.roomId, this.selectedNetwork());
+
+      let fullFragment = encodeURIComponent(createRoomPayload.localData.encryptionKey);
+      if (defaultRoleToken) {
+        fullFragment += `:${encodeURIComponent(defaultRoleToken)}`;
+      }
+
+      this.router.navigate(['/room', createRoomPayload.localData.roomId], {
+        fragment: fullFragment,
+        queryParamsHandling: 'preserve',
+      });
+    } catch (e) {
+      console.error(e);
+      this.descriptorError.set('Failed to create descriptor room. Please try again.');
+    } finally {
+      this.isLoading.set(false);
+    }
+  }
+
   joinRoom() {
     if (this.manualRoomId && this.manualKey) {
       const cleanKey = this.manualKey.includes('#') ? this.manualKey.split('#')[1] : this.manualKey;
@@ -217,7 +363,6 @@ export class CreateComponent implements OnInit {
 
   async onFileSelected(event: any) {
     const file = event.target.files[0];
-
     if (!file) return;
 
     this.psbtFile.set(file);
@@ -226,7 +371,6 @@ export class CreateComponent implements OnInit {
     try {
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
-      // Magic bytes check for Binary PSBT (psbt\xff)
       const isBinary =
         bytes[0] === 0x70 &&
         bytes[1] === 0x73 &&
@@ -241,7 +385,6 @@ export class CreateComponent implements OnInit {
         : new TextDecoder().decode(bytes).trim();
 
       this.rawHex = content;
-
       this.analyzeRawHex(content);
     } catch (e) {
       console.error(e);
@@ -282,7 +425,6 @@ export class CreateComponent implements OnInit {
     this.dispatcher.emitRoomCreated(roomId, network);
   }
 
-  // UX Helpers
   isNetworkMismatch(): boolean {
     const analysis = this.psbtAnalysis();
     if (!analysis) return false;
@@ -295,11 +437,11 @@ export class CreateComponent implements OnInit {
   isHighFee(): boolean {
     const analysis = this.psbtAnalysis();
     if (!analysis || analysis.networkFeeSat === 0) return false;
-    
-    const estVBytes = analysis.estimatedVBytes; 
+
+    const estVBytes = analysis.estimatedVBytes;
     const rate = analysis.networkFeeSat / estVBytes;
     const totalSats = analysis.amountBtc * 100000000;
-    
+
     return rate > 100 || (totalSats > 0 && analysis.networkFeeSat / totalSats > 0.05);
   }
 
@@ -308,7 +450,7 @@ export class CreateComponent implements OnInit {
   async startScanner() {
     this.isScanning.set(true);
     this.isProcessingScan = false;
-    this.errorMessage.set(null); // Clear old errors
+    this.errorMessage.set(null);
     this.urService.resetDecoder();
 
     setTimeout(async () => {
@@ -370,7 +512,6 @@ export class CreateComponent implements OnInit {
 
     const upper = decodedText.toUpperCase();
 
-    // Route BOTH Fountain Codes (UR) and BBQr codes (B$) to the Omni-Decoder
     if (upper.startsWith('UR:') || upper.startsWith('B$')) {
       const fullHex = this.urService.processFragment(decodedText);
 
@@ -379,7 +520,6 @@ export class CreateComponent implements OnInit {
         await this.safeStopScanner();
 
         this.rawHex = fullHex;
-
         this.analyzeRawHex(fullHex);
         this.isProcessingScan = false;
       }
@@ -388,7 +528,6 @@ export class CreateComponent implements OnInit {
       await this.safeStopScanner();
 
       this.rawHex = decodedText;
-
       this.analyzeRawHex(decodedText);
       this.isProcessingScan = false;
     }

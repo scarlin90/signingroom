@@ -41,6 +41,7 @@
             }
         </div>
         
+        
         <h1 class="text-4xl md:text-5xl font-bold mb-4 tracking-tight">
             <span>
                 @if (configService.config().whitelabel) {
@@ -59,7 +60,43 @@
       </div>
 
       <!-- Action Card -->
-      <div class="w-full relative z-10 flex justify-center max-w-xl"> 
+      <div class="w-full relative z-10 grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
+        <!-- Descriptor Room Action Card -->
+        <div id="card-descriptor-welcome" class="bg-brand-card/50 backdrop-blur-sm border border-brand-card-border rounded-2xl p-8 flex flex-col hover:border-brand-accent/30 transition-all group w-full shadow-2xl">
+          <div class="flex items-center gap-5 mb-8">
+            <div class="w-14 h-14 bg-brand-accent/10 rounded-2xl flex items-center justify-center border border-brand-accent/20 shrink-0 group-hover:scale-110 transition-transform duration-300">
+              <svg lucideKey class="w-7 h-7 text-brand-accent"></svg>
+            </div>
+            <div>
+              <h3 class="text-2xl font-bold text-white tracking-tight">
+                Descriptor Room
+              </h3>
+              <div class="text-brand-accent/70 text-xs font-mono uppercase tracking-widest">Remote Multisig Wallet Setup</div>
+            </div>
+          </div>
+
+          <ul class="space-y-4 mb-10 flex-grow">
+            <li class="flex items-center gap-3 text-slate-300">
+              <svg lucideCheck class="w-5 h-5 text-brand-accent"></svg>
+              <span>Collect Hardware Xpubs Privately</span>
+            </li>
+            <li class="flex items-center gap-3 text-slate-300">
+              <svg lucideCheck class="w-5 h-5 text-brand-accent"></svg>
+              <span>Canonical BIP-380 Checksums</span>
+            </li>
+            <li class="flex items-center gap-3 text-slate-300">
+              <svg lucideCheck class="w-5 h-5 text-brand-accent"></svg>
+              <span>Cryptographic Signer Attestation</span>
+            </li>
+          </ul>
+
+          <button id="btn-start-descriptor" (click)="showCreateDescriptorModal.set(true)" class="w-full py-4 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold rounded-xl transition shadow-lg shadow-brand-accent/20 flex items-center justify-center gap-2 group/btn cursor-pointer">
+            <svg lucideKey class="w-4 h-4 group-hover/btn:scale-125 transition-transform"></svg>
+            <span>Start a Descriptor Room</span>
+          </button>
+        </div>
+
+        <!-- Signing Room Action Card -->
         <div id="card-hero-welcome" class="bg-brand-card/50 backdrop-blur-sm border border-brand-card-border rounded-2xl p-8 flex flex-col hover:border-brand-accent/30 transition-all group w-full shadow-2xl">
           
           <div class="flex items-center gap-5 mb-8">
@@ -487,6 +524,179 @@
             }
         }
         </button>
+    </div>
+  </div>
+}
+
+<!-- Descriptor Room Modal Dialog -->
+@if (showCreateDescriptorModal()) {
+  <div id="modal-configure-descriptor-room" class="fixed inset-0 z-[100] flex items-center justify-center bg-brand-bg/90 backdrop-blur-xl animate-fade-in p-4">
+    <div class="bg-brand-card border border-brand-card-border p-8 rounded-2xl shadow-2xl max-w-lg w-full relative">
+      @if (!isEmbedded) {
+        <button id="btn-descriptor-modal-close" (click)="showCreateDescriptorModal.set(false)" class="absolute top-4 right-4 text-brand-text-muted hover:text-white cursor-pointer">
+          <svg lucideX class="w-5 h-5"></svg>
+        </button>
+      }
+      <h2 class="text-2xl font-bold text-white mb-6">Configure Descriptor Room</h2>
+
+      <!-- Network -->
+      <div class="mb-6">
+        <label class="block text-xs font-bold text-brand-text-muted uppercase tracking-wider mb-2">Network</label>
+        <div class="grid grid-cols-3 gap-2">
+          @for (net of networks; track net) {
+            <button id="select-descriptor-network-{{ net }}" (click)="selectedNetwork.set(net)"
+                    class="py-2 px-3 rounded-lg text-sm font-bold border transition-all capitalize cursor-pointer"
+                    [class.bg-brand-accent_20]="selectedNetwork() === net"
+                    [class.border-brand-accent]="selectedNetwork() === net"
+                    [class.text-brand-accent]="selectedNetwork() === net"
+                    [class.bg-brand-bg]="selectedNetwork() !== net"
+                    [class.border-brand-card-border]="selectedNetwork() !== net"
+                    [class.text-brand-text-muted]="selectedNetwork() !== net">
+              {{ net }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <!-- Script Type -->
+      <div class="mb-6">
+        <label class="block text-xs font-bold text-brand-text-muted uppercase tracking-wider mb-2">Wallet Script Type</label>
+        <div class="grid grid-cols-2 gap-2">
+          @for (st of scriptTypes; track st.value) {
+            <button id="select-script-{{ st.value }}" (click)="selectScriptType(st.value)"
+                    class="p-3 rounded-xl text-left border transition-all cursor-pointer"
+                    [class.bg-brand-accent_20]="selectedScriptType() === st.value"
+                    [class.border-brand-accent]="selectedScriptType() === st.value"
+                    [class.text-brand-accent]="selectedScriptType() === st.value"
+                    [class.bg-brand-bg]="selectedScriptType() !== st.value"
+                    [class.border-brand-card-border]="selectedScriptType() !== st.value"
+                    [class.text-brand-text-muted]="selectedScriptType() !== st.value">
+              <div class="text-xs font-bold">{{ st.label }}</div>
+              <div class="text-[10px] font-mono opacity-75 mt-0.5">{{ st.hint }}</div>
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (isCustomMode()) {
+        <div class="bg-brand-bg border border-brand-card-border rounded-xl p-4 mb-6 space-y-3">
+          <div class="flex items-center justify-between">
+            <label for="input-custom-descriptor" class="text-xs font-bold text-brand-text-muted uppercase tracking-wider">
+              Output Descriptor (Required)
+            </label>
+            @if (customDescriptorPreview(); as preview) {
+              @if (preview.valid) {
+                <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-brand-accent/10 border border-brand-accent/30 text-brand-accent">
+                  {{ preview.cosignerCount }} {{ preview.cosignerCount === 1 ? 'Key' : 'Keys' }} · #{{ preview.checksum }}
+                </span>
+              }
+            }
+          </div>
+
+          <textarea id="input-custom-descriptor" rows="4"
+                    [ngModel]="customDescriptorInput()"
+                    (ngModelChange)="customDescriptorInput.set($event); descriptorError.set(null)"
+                    placeholder="Paste Miniscript, Taproot hybrid, or custom descriptor (e.g. wsh(or_d(multi(2,...),and_v(...)))#checksum)..."
+                    class="w-full bg-brand-card border border-brand-card-border text-brand-text rounded-lg p-3 font-mono text-xs focus:border-brand-accent outline-none resize-none placeholder-brand-text-muted"></textarea>
+
+          @if (customDescriptorPreview(); as preview) {
+            @if (!preview.valid) {
+              <p class="text-[11px] text-rose-300 leading-relaxed">{{ preview.error }}</p>
+            } @else {
+              <p class="text-[11px] text-brand-text-muted leading-relaxed">
+                Cosigner slots will be pre-populated automatically from the descriptor's key origins.
+              </p>
+            }
+          }
+        </div>
+      } @else {
+
+        <!-- Quorum Policy -->
+        <div class="bg-brand-bg border border-brand-card-border rounded-xl p-4 mb-6 space-y-4">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold text-brand-text-muted uppercase tracking-wider">
+              Quorum Policy
+            </label>
+            <span class="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-brand-accent/10 border border-brand-accent/30 text-brand-accent">
+              {{ isFixedQuorum() ? totalCosigners() : quorumThreshold() }} of {{ totalCosigners() }}
+            </span>
+          </div>
+
+          <!-- Total Cosigners (N) Slider -->
+          <div>
+            <div class="flex justify-between items-center mb-1.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-brand-text-muted">
+                Total Cosigners (N)
+              </span>
+              <span class="text-xs font-mono text-brand-accent font-bold">
+                {{ totalCosigners() }}
+              </span>
+            </div>
+            <input id="input-quorum-n"
+                  type="range"
+                  min="2"
+                  [max]="maxAllowedCosigners()"
+                  step="1"
+                  [ngModel]="totalCosigners()"
+                  (ngModelChange)="updateTotalCosigners($event)"
+                  class="w-full h-1.5 bg-brand-card-border rounded-lg appearance-none cursor-pointer accent-brand-accent transition-all hover:accent-brand-accent-hover" />
+            <div class="flex justify-between text-[9px] text-brand-text-muted font-mono mt-1">
+              <span>2</span>
+              <span>{{ maxAllowedCosigners() }}</span>
+            </div>
+          </div>
+
+          @if (isFixedQuorum()) {
+            <p class="text-[11px] text-brand-text-muted leading-relaxed pt-1 border-t border-brand-card-border/60">
+              MuSig2 aggregates all cosigner keys—every participant is required
+              (<span class="font-mono text-brand-accent">{{ totalCosigners() }}-of-{{ totalCosigners() }}</span>).
+            </p>
+          } @else {
+            <!-- Required Signers (M) Slider -->
+            <div class="pt-3 border-t border-brand-card-border/60">
+              <div class="flex justify-between items-center mb-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-brand-text-muted">
+                  Required Signers (M)
+                </span>
+                <span class="text-xs font-mono text-brand-accent font-bold">
+                  {{ quorumThreshold() }}
+                </span>
+              </div>
+              <input id="input-quorum-m"
+                    type="range"
+                    min="1"
+                    [max]="totalCosigners()"
+                    step="1"
+                    [ngModel]="quorumThreshold()"
+                    (ngModelChange)="updateQuorumThreshold($event)"
+                    class="w-full h-1.5 bg-brand-card-border rounded-lg appearance-none cursor-pointer accent-brand-accent transition-all hover:accent-brand-accent-hover" />
+              <div class="flex justify-between text-[9px] text-brand-text-muted font-mono mt-1">
+                <span>1</span>
+                <span>{{ totalCosigners() }}</span>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      @if (descriptorError()) {
+        <div class="mb-4 p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl flex items-start gap-2.5">
+          <svg lucideAlertTriangle class="w-4 h-4 text-rose-400 shrink-0 mt-0.5"></svg>
+          <p class="text-xs text-rose-200">{{ descriptorError() }}</p>
+        </div>
+      }
+
+      <button id="btn-launch-descriptor-room" (click)="launchDescriptorRoom()"
+              [disabled]="isLoading() || (isCustomMode() && !customDescriptorPreview()?.valid)"
+              class="w-full py-4 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold rounded-xl transition shadow-lg shadow-brand-accent/20 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+        @if (isLoading()) {
+          <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg>
+          Creating...
+        } @else {
+          <svg lucideKey class="w-4 h-4"></svg>
+          Start Descriptor Room
+        }
+      </button>
     </div>
   </div>
 }
