@@ -12,6 +12,7 @@ import {
   LucideCheckCircle,
   LucideEdit2,
   LucideTag,
+  LucideBell,
   LucideEye,
   LucideEyeOff,
   LucideLock,
@@ -37,7 +38,7 @@ export interface SignerCardItem {
     LucideCheckCircle,
     LucideEdit2,
     LucideTag,
-
+    LucideBell,
     LucideEye,
     LucideEyeOff,
     LucideLock,

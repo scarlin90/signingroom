@@ -63,8 +63,8 @@ async function runDescriptorDemo() {
   await sleep(1200);
 
   const signerRole = await coordinatorClient.generateAndRegisterRole({
-    canUploadSignature: true,
-    canExportPsbt: true,
+    canContribute: true,
+    canExportPayload: true,
     canExportAudit: false,
     canViewDetails: true,
     canViewSigners: true,
@@ -72,8 +72,8 @@ async function runDescriptorDemo() {
   });
 
   const observerRole = await coordinatorClient.generateAndRegisterRole({
-    canUploadSignature: false,
-    canExportPsbt: false,
+    canContribute: false,
+    canExportPayload: false,
     canExportAudit: true,
     canViewDetails: true,
     canViewSigners: true,

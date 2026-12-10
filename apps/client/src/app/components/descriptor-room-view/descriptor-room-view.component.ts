@@ -22,6 +22,7 @@ import {
   LucideEye,
   LucideEyeOff,
   LucideSearch,
+  LucideQrCode
 } from '@lucide/angular';
 import { DescriptorScriptType, DescriptorUtils, KeyOriginRecord } from '@signing-room/sdk';
 import { SocketService } from '../../services/socket/socket.service';
@@ -50,6 +51,7 @@ import { SignerCardItem, SignersPanelComponent } from '../signers-panel/signers-
     LucideEye,
     LucideEyeOff,
     LucideSearch,
+    LucideQrCode
   ],
   templateUrl: './descriptor-room-view.component.html',
 })
@@ -75,19 +77,16 @@ export class DescriptorRoomViewComponent {
     isDestructive?: boolean;
   }>();
   @Output() claimCoordinator = new EventEmitter<string>();
+  @Output() openExportQr = new EventEmitter<void>();
+  @Output() openImportScanner = new EventEmitter<void>();
 
-  // Key-origin submission state
-  public keyOriginInput = signal('');
-  public deviceLabelInput = signal('');
+  // Import & attestation state
   public isSubmittingKey = signal(false);
-
-  // Publish & attestation state
   public isPublishing = signal(false);
   public isAttesting = signal(false);
   public copiedDescriptor = signal(false);
   public copiedXpub = signal<string | null>(null);
   public myFingerprints = signal<string[]>([]);
-  public customAttestInput = signal('');
 
   // Details inspector state (mirrors Transaction Details tabs & search)
   public detailsTab = signal<'keys' | 'raw'>('keys');
@@ -164,12 +163,12 @@ export class DescriptorRoomViewComponent {
   public canUpload = computed(
     () =>
       this.socket.isCoordinator() ||
-      this.socket.currentConstraints()?.canUploadSignature !== false,
+      this.socket.currentConstraints()?.canContribute !== false,
   );
 
   public canExport = computed(
     () =>
-      this.socket.isCoordinator() || this.socket.currentConstraints()?.canExportPsbt !== false,
+      this.socket.isCoordinator() || this.socket.currentConstraints()?.canExportPayload !== false,
   );
 
   public canViewDetails = computed(
@@ -293,62 +292,6 @@ export class DescriptorRoomViewComponent {
     });
   }
 
-  async submitKeyOrigin() {
-    if (this.isRoomFullOfKeys()) {
-      this.openAlert.emit({
-        title: 'Key Capacity Reached',
-        message: `All ${this.expectedCosigners()} cosigner keys have already been submitted for this wallet quorum.`,
-      });
-      return;
-    }
-
-    const raw = this.keyOriginInput().trim();
-    const parsed = DescriptorUtils.parseKeyOrigin(raw);
-
-    if (!parsed) {
-      this.openAlert.emit({
-        title: 'Invalid Key Origin',
-        message: 'Expected format: [fingerprint/path]xpub (e.g. [a1b2c3d4/48h/0h/0h/2h]xpub6D...)',
-      });
-      return;
-    }
-
-    const fp = parsed.fingerprint.toLowerCase();
-
-    if (this.socket.keyOrigins().some((k) => k.fingerprint.toLowerCase() === fp)) {
-      this.openAlert.emit({
-        title: 'Duplicate Fingerprint',
-        message: `A key origin for fingerprint [${fp}] has already been submitted to this room.`,
-      });
-      return;
-    }
-
-    this.isSubmittingKey.set(true);
-    try {
-      const record: KeyOriginRecord = {
-        ...parsed,
-        label: this.deviceLabelInput().trim() || undefined,
-      };
-      await this.socket.uploadKeyOrigin(record);
-
-      const updated = Array.from(new Set([...this.myFingerprints(), fp]));
-      this.myFingerprints.set(updated);
-
-      const roomId = this.socket.roomState()?.roomId;
-      if (roomId && typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem(`my_fps_${roomId}`, JSON.stringify(updated));
-      }
-
-      this.keyOriginInput.set('');
-      this.deviceLabelInput.set('');
-    } catch (e) {
-      console.error(e);
-      this.openAlert.emit({ title: 'Upload Failed', message: 'Could not upload key origin.' });
-    } finally {
-      this.isSubmittingKey.set(false);
-    }
-  }
-
   async publishFromCollectedKeys() {
     if (this.isCustomMode()) return;
 
@@ -419,54 +362,6 @@ export class DescriptorRoomViewComponent {
     }
   }
 
-  async attestFromKeyOrigin() {
-    const desc = this.activeDescriptor();
-    const raw = this.customAttestInput().trim();
-    if (!desc || !raw) return;
-
-    const parsed = DescriptorUtils.parseKeyOrigin(raw);
-    if (!parsed) {
-      this.openAlert.emit({
-        title: 'Invalid Key Origin',
-        message: 'Expected format: [fingerprint/path]xpub (e.g. [a1b2c3d4/48h/0h/0h/2h]xpub6D...)',
-      });
-      return;
-    }
-
-    const fp = parsed.fingerprint.toLowerCase();
-    if (this.socket.attestations()[fp]) {
-      this.openAlert.emit({
-        title: 'Already Attested',
-        message: `Cosigner [${fp}] has already attested to this descriptor.`,
-      });
-      return;
-    }
-
-    if (!DescriptorUtils.verifyKeyInDescriptor(desc, parsed)) {
-      this.openAlert.emit({
-        title: 'Key Mismatch',
-        message: `Key [${fp}] and xpub were not found in this canonical descriptor.`,
-      });
-      return;
-    }
-
-    this.isAttesting.set(true);
-    try {
-      await this.socket.uploadKeyOrigin(parsed);
-      await this.socket.attestDescriptor(
-        fp,
-        this.activeChecksum() || undefined,
-        'Verified own key origin against custom descriptor',
-      );
-      this.customAttestInput.set('');
-    } catch (e) {
-      console.error(e);
-      this.openAlert.emit({ title: 'Attestation Failed', message: 'Could not submit attestation.' });
-    } finally {
-      this.isAttesting.set(false);
-    }
-  }
-
   copyDescriptor() {
     if (!this.canExport()) return;
     const desc = this.activeDescriptor();
@@ -499,5 +394,133 @@ export class DescriptorRoomViewComponent {
         this.copiedXpub.set(null);
       }
     }, 2000);
+  }
+
+  async onKeyOriginFileSelected(event: any) {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+
+    try {
+      const content = (await file.text()).trim();
+      event.target.value = '';
+      await this.handleImportedKeyData(content);
+    } catch (e) {
+      console.error(e);
+      this.openAlert.emit({ title: 'Read Error', message: 'Failed to read keystore export file.' });
+    }
+  }
+
+  async handleImportedKeyData(rawText: string) {
+    const parsed = await DescriptorUtils.parseKeyExport(rawText, this.policy()?.scriptType);
+    if (!parsed) {
+      this.openAlert.emit({
+        title: 'Unrecognized Key Export',
+        message:
+          'Could not parse a valid key origin. Expected a BIP-380 key expression ([fingerprint/path]xpub) or JSON keystore export.',
+      });
+      return;
+    }
+
+    if (this.isCustomMode()) {
+      await this.attestParsedKeyOrigin(parsed);
+    } else {
+      await this.submitParsedKeyOrigin(parsed);
+    }
+  }
+
+  private async submitParsedKeyOrigin(parsed: KeyOriginRecord) {
+    const roomNetwork = this.socket.roomState()?.network || 'bitcoin';
+    const isTestnetKey = /^[tuvUV]pub/.test(parsed.xpub);
+    const isMainnetKey = /^[xyzYZ]pub/.test(parsed.xpub);
+
+    if (roomNetwork === 'bitcoin' && isTestnetKey) {
+      this.openAlert.emit({
+        title: 'Network Mismatch',
+        message:
+          'This room is configured for Mainnet, but the imported key is a Testnet/Signet key (tpub). Create a Signet or Testnet room instead.',
+      });
+      return;
+    }
+
+    if (roomNetwork !== 'bitcoin' && isMainnetKey) {
+      this.openAlert.emit({
+        title: 'Network Mismatch',
+        message: `This room is configured for ${roomNetwork}, but the imported key is a Mainnet key (xpub).`,
+      });
+      return;
+    }
+
+    if (this.isRoomFullOfKeys()) {
+      this.openAlert.emit({
+        title: 'Key Capacity Reached',
+        message: `All ${this.expectedCosigners()} cosigner keys have already been submitted for this wallet quorum.`,
+      });
+      return;
+    }
+
+    const fp = parsed.fingerprint.toLowerCase();
+    if (this.socket.keyOrigins().some((k) => k.fingerprint.toLowerCase() === fp)) {
+      this.openAlert.emit({
+        title: 'Duplicate Fingerprint',
+        message: `A key origin for fingerprint [${fp}] has already been submitted to this room.`,
+      });
+      return;
+    }
+
+    this.isSubmittingKey.set(true);
+    try {
+      await this.socket.uploadKeyOrigin(parsed);
+
+      const updated = Array.from(new Set([...this.myFingerprints(), fp]));
+      this.myFingerprints.set(updated);
+
+      const roomId = this.socket.roomState()?.roomId;
+      if (roomId && typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(`my_fps_${roomId}`, JSON.stringify(updated));
+      }
+
+    } catch (e) {
+      console.error(e);
+      this.openAlert.emit({ title: 'Upload Failed', message: 'Could not upload key origin.' });
+    } finally {
+      this.isSubmittingKey.set(false);
+    }
+  }
+
+  private async attestParsedKeyOrigin(parsed: KeyOriginRecord) {
+    const desc = this.activeDescriptor();
+    if (!desc) return;
+
+    const fp = parsed.fingerprint.toLowerCase();
+    if (this.socket.attestations()[fp]) {
+      this.openAlert.emit({
+        title: 'Already Attested',
+        message: `Cosigner [${fp}] has already attested to this descriptor.`,
+      });
+      return;
+    }
+
+    if (!DescriptorUtils.verifyKeyInDescriptor(desc, parsed)) {
+      this.openAlert.emit({
+        title: 'Key Mismatch',
+        message: `Key [${fp}] and extended public key were not found in this canonical descriptor.`,
+      });
+      return;
+    }
+
+    this.isAttesting.set(true);
+    try {
+      await this.socket.uploadKeyOrigin(parsed);
+      await this.socket.attestDescriptor(
+        fp,
+        this.activeChecksum() || undefined,
+        'Verified own key origin against custom descriptor',
+      );
+    } catch (e) {
+      console.error(e);
+      this.openAlert.emit({ title: 'Attestation Failed', message: 'Could not submit attestation.' });
+    } finally {
+      this.isAttesting.set(false);
+    }
   }
 }

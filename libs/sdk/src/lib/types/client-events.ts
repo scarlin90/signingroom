@@ -83,10 +83,10 @@ export interface RoomEvent {
 export interface RoleConstraints {
   /** Cryptographic nonce to prevent token collision and ensure uniqueness. */
   tokenId?: string;
-  /** If false, the relay blocks signature uploads (`UPLOAD_PARTIAL`) from this session. */
-  canUploadSignature: boolean;
-  /** If false, the client UI strips the ability to export the unencrypted PSBT. */
-  canExportPsbt: boolean;
+  /** If false, the relay blocks uploads (signatures, nonces, key origins, attestations) from this session. */
+  canContribute: boolean;
+  /** If false, the client UI strips the ability to export the unencrypted PSBT or Descriptor. */
+  canExportPayload: boolean;
   /** If false, the client UI strips the ability to download the unencrypted Audit Log or CSVs. */
   canExportAudit: boolean;
   canViewDetails: boolean;

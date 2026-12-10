@@ -205,8 +205,8 @@ describe('SigningRoomClient', () => {
         if (type === 'AUTH_ROLE') {
           client.relay.events.dispatch('CONSTRAINT_UPDATE' as any, {
             policyBlob: JSON.stringify({
-              canUploadSignature: false,
-              canExportPsbt: false,
+              canContribute: false,
+              canExportPayload: false,
               canExportAudit: false,
               canViewDetails: false,
               canViewSigners: false,
@@ -217,8 +217,8 @@ describe('SigningRoomClient', () => {
       });
       vi.spyOn(client.engine, 'decrypt').mockResolvedValueOnce(
         JSON.stringify({
-          canUploadSignature: false,
-          canExportPsbt: false,
+          canContribute: false,
+          canExportPayload: false,
           canExportAudit: false,
           canViewDetails: false,
           canViewSigners: false,
@@ -302,7 +302,7 @@ describe('SigningRoomClient', () => {
       expect(claimSpy).toHaveBeenCalledWith('token');
       expect(res.roomId).toBe('room-1');
       expect(res.defaultRoleToken).toHaveLength(32);
-      expect(client.getConstraints()?.canUploadSignature).toBe(true);
+      expect(client.getConstraints()?.canContribute).toBe(true);
     });
 
     it('should join an existing room via legacy base key and await connections', async () => {
@@ -764,8 +764,8 @@ describe('SigningRoomClient', () => {
       vi.spyOn(client.engine, 'sha256').mockResolvedValue('hashed-token');
       vi.spyOn(client.engine, 'decrypt').mockResolvedValue(
         JSON.stringify({
-          canUploadSignature: true,
-          canExportPsbt: false,
+          canContribute: true,
+          canExportPayload: false,
           canExportAudit: false,
           canViewDetails: true,
           canViewSigners: true,
@@ -782,8 +782,8 @@ describe('SigningRoomClient', () => {
       });
 
       const token = await client.generateAndRegisterRole({
-        canUploadSignature: true,
-        canExportPsbt: false,
+        canContribute: true,
+        canExportPayload: false,
         canExportAudit: false,
         canViewDetails: true,
         canViewSigners: true,
@@ -810,8 +810,8 @@ describe('SigningRoomClient', () => {
       });
 
       const promise = client.generateAndRegisterRole({
-        canUploadSignature: false,
-        canExportPsbt: false,
+        canContribute: false,
+        canExportPayload: false,
         canExportAudit: false,
         canViewDetails: false,
         canViewSigners: false,
@@ -853,8 +853,8 @@ describe('SigningRoomClient', () => {
 
       expect(joinSpy).toHaveBeenCalled();
       expect(sendSpy).toHaveBeenCalledWith('AUTH_ROLE', { token: 'encrypted-token' });
-      expect(client.getConstraints()?.canUploadSignature).toBe(true);
-      expect(client.getConstraints()?.canExportPsbt).toBe(false);
+      expect(client.getConstraints()?.canContribute).toBe(true);
+      expect(client.getConstraints()?.canExportPayload).toBe(false);
     });
   });
 

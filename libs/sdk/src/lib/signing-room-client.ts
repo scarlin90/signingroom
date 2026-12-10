@@ -280,8 +280,8 @@ export class SigningRoomClient {
     const roleToken = crypto.randomUUID().replace(/-/g, '');
     const constraints: RoleConstraints = {
       tokenId: roleToken.substring(0, 8),
-      canUploadSignature: true,
-      canExportPsbt: true,
+      canContribute: true,
+      canExportPayload: true,
       canExportAudit: true,
       canViewDetails: true,
       canViewSigners: true,
@@ -341,8 +341,8 @@ export class SigningRoomClient {
 
     this._roleToken = defaultRoleToken;
     this._constraints = {
-      canUploadSignature: true,
-      canExportPsbt: true,
+      canContribute: true,
+      canExportPayload: true,
       canExportAudit: true,
       canViewDetails: true,
       canViewSigners: true,
@@ -443,15 +443,7 @@ export class SigningRoomClient {
           const constraints: RoleConstraints = JSON.parse(decryptedRole);
           this._constraints = constraints;
 
-          const allowed = [];
-          if (constraints.canUploadSignature) allowed.push('Sign');
-          if (constraints.canExportPsbt) allowed.push('PSBT');
-          if (constraints.canExportAudit) allowed.push('Audit');
-          if (constraints.canViewDetails) allowed.push('TxDetails');
-          if (constraints.canViewSigners) allowed.push('Signers');
-          if (constraints.canShareSession) allowed.push('Share');
-
-          detailText = `Allowed: ${allowed.length > 0 ? allowed.join(', ') : 'None (Blind Read-Only)'}`;
+          detailText = this.formatAllowedCapabilities(constraints);
         } 
       } catch (e) {
         console.error('[SDK] Failed to authenticate role token during join', e);
@@ -493,8 +485,8 @@ export class SigningRoomClient {
     const roleToken = crypto.randomUUID().replace(/-/g, '');
     const constraints: RoleConstraints = {
       tokenId: roleToken.substring(0, 8),
-      canUploadSignature: true,
-      canExportPsbt: true,
+      canContribute: true,
+      canExportPayload: true,
       canExportAudit: true,
       canViewDetails: true,
       canViewSigners: true,
@@ -552,8 +544,8 @@ export class SigningRoomClient {
 
     this._roleToken = defaultRoleToken;
     this._constraints = {
-      canUploadSignature: true,
-      canExportPsbt: true,
+      canContribute: true,
+      canExportPayload: true,
       canExportAudit: true,
       canViewDetails: true,
       canViewSigners: true,
@@ -1123,8 +1115,8 @@ export class SigningRoomClient {
    * @returns The raw encrypted base64 token to be appended to the URL fragment.
    */
   public async generateAndRegisterRole(flags: {
-    canUploadSignature: boolean;
-    canExportPsbt: boolean;
+    canContribute: boolean;
+    canExportPayload: boolean;
     canExportAudit: boolean;
     canViewDetails: boolean;
     canViewSigners: boolean;
@@ -1135,7 +1127,7 @@ export class SigningRoomClient {
     const roleToken = crypto.randomUUID().replace(/-/g, '');
     const tokenId = roleToken.substring(0, 8);
     const payload: RoleConstraints = { tokenId, ...flags };
-    
+
     const policyBlob = await this.engine.encrypt(JSON.stringify(payload), this._encryptionKey);
     const tokenHash = await this.engine.sha256(roleToken);
 
@@ -1156,26 +1148,15 @@ export class SigningRoomClient {
       };
     });
 
-    this.relay.send('REGISTER_ROLE', { 
-      tokenHash, 
-      canUpload: flags.canUploadSignature,
-      policyBlob 
+    this.relay.send('REGISTER_ROLE', {
+      tokenHash,
+      canUpload: flags.canContribute,
+      policyBlob,
     });
 
     await confirmation;
 
-    const allowed = [];
-    if (flags.canUploadSignature) allowed.push('Sign');
-    if (flags.canExportPsbt) allowed.push('PSBT');
-    if (flags.canExportAudit) allowed.push('Audit');
-    if (flags.canViewDetails) allowed.push('TxDetails');
-    if (flags.canViewSigners) allowed.push('Signers');
-    if (flags.canShareSession) allowed.push('Share');
-
-    const detailText =
-      allowed.length > 0 ? `Allowed: ${allowed.join(', ')}` : 'Allowed: None (Blind Read-Only)';
-
-    await this.logParticipantAction('Role Link Generated', detailText);
+    await this.logParticipantAction('Role Link Generated', this.formatAllowedCapabilities(payload));
 
     return roleToken;
   }
@@ -1449,5 +1430,19 @@ export class SigningRoomClient {
    */
   public static detectProtocol(psbtBase64: string): 'standard' | 'musig2' {
     return PsbtUtils.detectProtocol(psbtBase64);
+  }
+
+  private formatAllowedCapabilities(flags: RoleConstraints): string {
+    const isDescriptor = this.getRoomState()?.roomType === 'descriptor';
+    const allowed: string[] = [];
+
+    if (flags.canContribute) allowed.push(isDescriptor ? 'Contribute' : 'Sign');
+    if (flags.canExportPayload) allowed.push(isDescriptor ? 'Descriptor' : 'PSBT');
+    if (flags.canExportAudit) allowed.push('Audit');
+    if (flags.canViewDetails) allowed.push(isDescriptor ? 'Details' : 'TxDetails');
+    if (flags.canViewSigners) allowed.push('Signers');
+    if (flags.canShareSession) allowed.push('Share');
+
+    return `Allowed: ${allowed.length > 0 ? allowed.join(', ') : 'None (Blind Read-Only)'}`;
   }
 }

@@ -2653,9 +2653,9 @@ describe('RoomComponent - Setup & Lifecycle', () => {
 
   describe('Granular Role Generation & Sharing', () => {
     it('should toggle role flags correctly', () => {
-      expect(component.roleFlags().canUploadSignature).toBe(true);
-      component.toggleRoleFlag('canUploadSignature');
-      expect(component.roleFlags().canUploadSignature).toBe(false);
+      expect(component.roleFlags().canContribute).toBe(true);
+      component.toggleRoleFlag('canContribute');
+      expect(component.roleFlags().canContribute).toBe(false);
     });
 
     it('should generate a full role link and copy to clipboard', async () => {

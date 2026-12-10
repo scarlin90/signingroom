@@ -1516,7 +1516,7 @@ describe('SocketService', () => {
       service.role.set('guest');
       service.currentConstraints.set(null);
       stateSyncDecryptedSubject.next({ payload: { roomId: 'strict_room', strictRoles: true } });
-      expect(service.currentConstraints()?.canUploadSignature).toBe(false);
+      expect(service.currentConstraints()?.canContribute).toBe(false);
 
       vi.runOnlyPendingTimers();
       vi.useRealTimers();
@@ -1629,7 +1629,7 @@ describe('SocketService', () => {
       expect(addrLabelsSpy).toHaveBeenCalled();
 
       (service as any).hasSyncedLocalAddressBook = false;
-      service.currentConstraints.set({ canUploadSignature: false } as any);
+      service.currentConstraints.set({ canContribute: false } as any);
       vi.spyOn(service, 'ceremonyPhase').mockReturnValue('AGGREGATING_NONCES');
 
       roleSub.next({ payload: 'admin' });

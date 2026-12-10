@@ -269,4 +269,195 @@ export class DescriptorUtils {
       return { valid: false, error: e?.message || 'Descriptor contains invalid characters.' };
     }
   }
+
+  private static readonly BASE58_ALPHABET =
+    '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+  private static decodeBase58(input: string): Uint8Array {
+    let num = BI_0;
+    const base = BigInt(58);
+    for (const ch of input) {
+      const idx = this.BASE58_ALPHABET.indexOf(ch);
+      if (idx === -1) throw new Error(`Invalid Base58 character: ${ch}`);
+      num = num * base + BigInt(idx);
+    }
+    const bytes: number[] = [];
+    while (num > BI_0) {
+      bytes.unshift(Number(num & BigInt(0xff)));
+      num >>= BI_8;
+    }
+    for (const ch of input) {
+      if (ch === '1') bytes.unshift(0);
+      else break;
+    }
+    return new Uint8Array(bytes);
+  }
+
+  private static encodeBase58(bytes: Uint8Array): string {
+    let num = BI_0;
+    for (const b of bytes) {
+      num = (num << BI_8) | BigInt(b);
+    }
+    const base = BigInt(58);
+    let out = '';
+    while (num > BI_0) {
+      out = this.BASE58_ALPHABET[Number(num % base)] + out;
+      num /= base;
+    }
+    for (const b of bytes) {
+      if (b === 0) out = '1' + out;
+      else break;
+    }
+    return out;
+  }
+
+  /**
+   * Normalizes SLIP-132 extended public keys (Zpub/Ypub/zpub/ypub or Vpub/Upub/vpub/upub)
+   * into standard BIP-32 xpub/tpub prefixes required by BIP-380 descriptors.
+   */
+  static async normalizeExtendedPubKey(pub: string): Promise<string> {
+    const clean = pub.trim();
+    if (/^(xpub|tpub)/.test(clean)) return clean;
+
+    const isMainnetSlip = /^(Ypub|Zpub|ypub|zpub)/.test(clean);
+    const isTestnetSlip = /^(Upub|Vpub|upub|vpub)/.test(clean);
+    if (!isMainnetSlip && !isTestnetSlip) return clean;
+
+    const raw = this.decodeBase58(clean);
+    if (raw.length !== 82) return clean;
+
+    const payload = new Uint8Array(78);
+    payload.set(raw.subarray(0, 78));
+
+    const version = isMainnetSlip ? [0x04, 0x88, 0xb2, 0x1e] : [0x04, 0x35, 0x87, 0xcf];
+    payload.set(version, 0);
+
+    const h1 = new Uint8Array(await crypto.subtle.digest('SHA-256', payload));
+    const h2 = new Uint8Array(await crypto.subtle.digest('SHA-256', h1));
+
+    const withChecksum = new Uint8Array(82);
+    withChecksum.set(payload, 0);
+    withChecksum.set(h2.subarray(0, 4), 78);
+
+    return this.encodeBase58(withChecksum);
+  }
+
+  /**
+   * Parses standard key-origin expressions (`[fp/path]xpub`) or JSON keystore exports
+   * (multi-script BIP-48/45 JSON or single-key JSON), auto-selecting the path matching `scriptType`.
+   */
+  static async parseKeyExport(
+    rawInput: string,
+    scriptType?: DescriptorScriptType | 'custom',
+  ): Promise<KeyOriginRecord | null> {
+    const clean = (rawInput || '').trim();
+    if (!clean) return null;
+
+    // 1. Direct [fingerprint/path]xpub key-origin expression
+    const direct = this.parseKeyOrigin(clean);
+    if (direct) {
+      return {
+        ...direct,
+        xpub: await this.normalizeExtendedPubKey(direct.xpub),
+      };
+    }
+
+    // 2. JSON keystore export (multi-script BIP-48/45 or generic single-key JSON)
+    if (clean.startsWith('{')) {
+      try {
+        const json = JSON.parse(clean);
+        const rawXfp: string | undefined = json.xfp || json.fingerprint || json.master_fingerprint;
+        if (!rawXfp || !/^[a-fA-F0-9]{8}$/.test(rawXfp.trim())) return null;
+        const fingerprint = rawXfp.trim().toLowerCase();
+
+        // Generic single-key JSON (e.g. { fingerprint, derivation, xpub })
+        if (json.xpub && (json.derivation || json.derivationPath || json.path)) {
+          const rawPath: string = json.derivation || json.derivationPath || json.path;
+          const normalizedPath = rawPath.startsWith('m/')
+            ? rawPath.replace(/[hH]/g, "'")
+            : `m/${rawPath.replace(/^\/+/, '').replace(/[hH]/g, "'")}`;
+
+          return {
+            fingerprint,
+            derivationPath: normalizedPath,
+            xpub: await this.normalizeExtendedPubKey(json.xpub),
+          };
+        }
+
+        // Multi-script JSON export (select derivation matching active policy)
+        const pickCandidate = (): { pub?: string; deriv?: string } => {
+          if (scriptType === 'sh-sortedmulti') {
+            return {
+              pub: json.bip45?.xpub || json.p2sh,
+              deriv: json.bip45?.deriv || json.p2sh_deriv || "m/45'",
+            };
+          }
+          if (scriptType === 'sh-wsh-sortedmulti') {
+            return {
+              pub: json.bip48_1?.xpub || json.p2sh_p2wsh,
+              deriv: json.bip48_1?.deriv || json.p2sh_p2wsh_deriv,
+            };
+          }
+          if (scriptType === 'tr-sortedmulti_a' || scriptType === 'tr-musig') {
+            return {
+              pub: json.bip86?.xpub || json.bip48_2?.xpub || json.p2wsh,
+              deriv: json.bip86?.deriv || json.bip48_2?.deriv || json.p2wsh_deriv,
+            };
+          }
+          return {
+            pub: json.bip48_2?.xpub || json.p2wsh || json.bip48_1?.xpub || json.p2sh_p2wsh || json.p2sh,
+            deriv:
+              json.bip48_2?.deriv ||
+              json.p2wsh_deriv ||
+              json.bip48_1?.deriv ||
+              json.p2sh_p2wsh_deriv ||
+              json.p2sh_deriv,
+          };
+        };
+
+        const { pub, deriv } = pickCandidate();
+        if (!pub || !deriv) return null;
+
+        const normalizedPath = deriv.startsWith('m/')
+          ? deriv.replace(/[hH]/g, "'")
+          : `m/${deriv.replace(/^\/+/, '').replace(/[hH]/g, "'")}`;
+
+        return {
+          fingerprint,
+          derivationPath: normalizedPath,
+          xpub: await this.normalizeExtendedPubKey(pub),
+        };
+      } catch {
+        return null;
+      }
+    }
+
+    // 3. Single-key descriptor text fallback
+    const extracted = this.extractKeyOrigins(clean);
+    if (extracted.length === 1) {
+      return {
+        ...extracted[0],
+        xpub: await this.normalizeExtendedPubKey(extracted[0].xpub),
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Converts a BIP-389 multipath descriptor (`/<0;1>/*`) to an external-path (`0/*`)
+   * descriptor with a recomputed BIP-380 checksum, plus a named JSON wrapper (`{ name, desc }`).
+   */
+  static toExternalDescriptorExport(
+    descriptor: string,
+    walletName = 'SigningRoom',
+  ): { externalDescriptor: string; namedJson: string } {
+    const body = descriptor.trim().split('#')[0];
+    const externalBody = body.replace(/\/<0;1>\/\*/g, '/0/*');
+    const externalDescriptor = this.addChecksum(externalBody);
+    const safeName = (walletName || 'SigningRoom').trim().slice(0, 20);
+    const namedJson = JSON.stringify({ name: safeName, desc: externalDescriptor });
+
+    return { externalDescriptor, namedJson };
+  }
 }

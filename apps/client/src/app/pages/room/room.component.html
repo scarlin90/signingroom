@@ -695,37 +695,45 @@
 
                     <div class="space-y-3 bg-brand-bg border border-brand-card-border rounded-xl p-4 shadow-sm">
                         
-                        <!-- Toggle 1: Upload Signatures -->
+                        <!-- Toggle 1: Contribute -->
                         <label class="flex items-center justify-between cursor-pointer group">
                             <div class="flex items-center gap-3">
                                 <div class="w-8 h-8 rounded bg-brand-accent/10 flex items-center justify-center text-brand-accent shrink-0">
                                     <svg lucideUploadCloud class="w-4 h-4"></svg>
                                 </div>
                                 <div>
-                                    <div class="text-sm font-bold text-brand-text">Submit Signatures</div>
-                                    <div class="text-xs text-brand-text-muted pr-2">Allow guest to upload signed PSBTs</div>
+                                    <div class="text-sm font-bold text-brand-text">
+                                        {{ socket.isDescriptorRoom() ? 'Submit Keys & Attest' : 'Submit Signatures' }}
+                                    </div>
+                                    <div class="text-xs text-brand-text-muted pr-2">
+                                        {{ socket.isDescriptorRoom() ? 'Allow guest to upload key origins and attest' : 'Allow guest to upload signed PSBTs' }}
+                                    </div>
                                 </div>
                             </div>
-                            <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canUploadSignature" [class.bg-brand-card-border]="!roleFlags().canUploadSignature">
-                                <input type="checkbox" class="sr-only peer" [checked]="roleFlags().canUploadSignature" (change)="toggleRoleFlag('canUploadSignature')">
-                                <span class="inline-block w-3.5 h-3.5 transform bg-white rounded-full transition-transform" [class.translate-x-4]="roleFlags().canUploadSignature" [class.translate-x-1]="!roleFlags().canUploadSignature"></span>
+                            <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canContribute" [class.bg-brand-card-border]="!roleFlags().canContribute">
+                                <input type="checkbox" class="sr-only peer" [checked]="roleFlags().canContribute" (change)="toggleRoleFlag('canContribute')">
+                                <span class="inline-block w-3.5 h-3.5 transform bg-white rounded-full transition-transform" [class.translate-x-4]="roleFlags().canContribute" [class.translate-x-1]="!roleFlags().canContribute"></span>
                             </div>
                         </label>
 
-                        <!-- Toggle 2: Export PSBT -->
+                        <!-- Toggle 2: Export Payload -->
                         <label class="flex items-center justify-between cursor-pointer group">
                             <div class="flex items-center gap-3">
                                 <div class="w-8 h-8 rounded bg-brand-accent/10 flex items-center justify-center text-brand-accent shrink-0">
                                     <svg lucideDownloadCloud class="w-4 h-4"></svg>
                                 </div>
                                 <div>
-                                    <div class="text-sm font-bold text-brand-text">Export Transaction</div>
-                                    <div class="text-xs text-brand-text-muted pr-2">Allow guest to download raw PSBT</div>
+                                    <div class="text-sm font-bold text-brand-text">
+                                        {{ socket.isDescriptorRoom() ? 'Export Descriptor' : 'Export Transaction' }}
+                                    </div>
+                                    <div class="text-xs text-brand-text-muted pr-2">
+                                        {{ socket.isDescriptorRoom() ? 'Allow guest to export or copy wallet descriptor' : 'Allow guest to download or scan raw PSBT' }}
+                                    </div>
                                 </div>
                             </div>
-                            <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canExportPsbt" [class.bg-brand-card-border]="!roleFlags().canExportPsbt">
-                                <input type="checkbox" class="sr-only peer" [checked]="roleFlags().canExportPsbt" (change)="toggleRoleFlag('canExportPsbt')">
-                                <span class="inline-block w-3.5 h-3.5 transform bg-white rounded-full transition-transform" [class.translate-x-4]="roleFlags().canExportPsbt" [class.translate-x-1]="!roleFlags().canExportPsbt"></span>
+                            <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canExportPayload" [class.bg-brand-card-border]="!roleFlags().canExportPayload">
+                                <input type="checkbox" class="sr-only peer" [checked]="roleFlags().canExportPayload" (change)="toggleRoleFlag('canExportPayload')">
+                                <span class="inline-block w-3.5 h-3.5 transform bg-white rounded-full transition-transform" [class.translate-x-4]="roleFlags().canExportPayload" [class.translate-x-1]="!roleFlags().canExportPayload"></span>
                             </div>
                         </label>
 
@@ -753,8 +761,8 @@
                                     <svg lucideSearch class="w-4 h-4"></svg>
                                 </div>
                                 <div>
-                                    <div class="text-sm font-bold text-brand-text">View Transaction Details</div>
-                                    <div class="text-xs text-brand-text-muted pr-2">Allow guest to inspect UTXOs and outputs</div>
+                                    <div class="text-sm font-bold text-brand-text">{{ socket.isDescriptorRoom() ? 'View Descriptor Details' : 'View Transaction Details' }}</div>
+                                    <div class="text-xs text-brand-text-muted pr-2">{{ socket.isDescriptorRoom() ? 'Allow guest to inspect key origins and policy' : 'Allow guest to inspect UTXOs and outputs' }}</div>
                                 </div>
                             </div>
                             <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canViewDetails" [class.bg-brand-card-border]="!roleFlags().canViewDetails">
@@ -947,7 +955,9 @@
         <div class="p-4 border-b border-brand-card-border flex items-center justify-between">
             <div class="flex items-center gap-2">
                 <svg lucideShield class="w-5 h-5 text-brand-accent"></svg>
-                <h3 class="font-bold text-brand-text">Air-Gapped Export PSBT</h3>
+                <h3 class="font-bold text-brand-text">
+                {{ socket.isDescriptorRoom() ? 'Air-Gapped Export Descriptor' : 'Air-Gapped Export PSBT' }}
+                </h3>
             </div>
             <button id="btn-modal-close" (click)="closeFountainModal()" class="text-brand-text-muted hover:text-brand-text transition cursor-pointer">
                 <svg lucideX class="w-5 h-5"></svg>
@@ -972,6 +982,33 @@
                     BBQr
                 </button>
             </div>
+
+            @if (socket.isDescriptorRoom()) {
+                <div class="w-full flex bg-brand-bg p-1 rounded-lg border border-brand-card-border mb-3">
+                    <button type="button"
+                            (click)="setDescriptorQrTarget('external-json')"
+                            class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer"
+                            [class.bg-brand-card-border]="descriptorQrTarget() === 'external-json'"
+                            [class.text-brand-accent]="descriptorQrTarget() === 'external-json'"
+                            [class.text-brand-text-muted]="descriptorQrTarget() !== 'external-json'">
+                      External Path (0/*)
+                    </button>
+                    <button type="button"
+                            (click)="setDescriptorQrTarget('multipath')"
+                            class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer"
+                            [class.bg-brand-card-border]="descriptorQrTarget() === 'multipath'"
+                            [class.text-amber-400]="descriptorQrTarget() === 'multipath'"
+                            [class.text-brand-text-muted]="descriptorQrTarget() !== 'multipath'">
+                      Multipath (&lt;0;1&gt;/*)
+                    </button>
+                </div>
+
+                @if (descriptorQrTarget() === 'external-json') {
+                    <p class="w-full text-[11px] text-brand-text-muted leading-relaxed mb-4 px-1">
+                        <strong>Checksum Note:</strong> Converting <code>&lt;0;1&gt;/*</code> to <code>0/*</code> produces its own BIP-380 checksum for this export variant. The canonical descriptor checksum in the UI and audit PDF remains the room&apos;s attested reference.
+                    </p>
+                }
+            }
 
             @if (exportFormat() === 'ur') {
                 <div class="w-full bg-brand-accent/10 border border-brand-accent/20 rounded-lg p-3 mb-6 flex items-start gap-3 animate-in fade-in zoom-in-95 duration-200">
@@ -1049,7 +1086,9 @@
         <div class="p-4 border-b border-brand-card-border flex items-center justify-between">
             <div class="flex items-center gap-2">
                 <svg lucideQrCode class="w-5 h-5 text-brand-accent"></svg>
-                <h3 class="font-bold text-brand-text">Air-Gapped Import PSBT</h3>
+                <h3 class="font-bold text-brand-text">
+                    {{ socket.isDescriptorRoom() ? 'Air-Gapped Import Key Origin' : 'Air-Gapped Import PSBT' }}
+                </h3>
             </div>
             <button id="btn-modal-close" (click)="stopScanner()" class="text-brand-text-muted hover:text-brand-text transition cursor-pointer">
                 <svg lucideX class="w-5 h-5"></svg>
@@ -1062,7 +1101,7 @@
             <svg lucideShield class="w-5 h-5 text-brand-accent shrink-0 mt-0.5"></svg>
             <div class="text-xs text-brand-accent/80 leading-relaxed space-y-2">
                 <p>
-                    <strong>Secure Scanner:</strong> Hold your hardware wallet diplaying PSBT QR Code up to the camera.
+                    <strong>Secure Scanner:</strong> {{ socket.isDescriptorRoom() ? 'Hold your signing device displaying a key-origin QR code (UR, BBQr, or static) up to the camera.' : 'Hold your signing device displaying a PSBT QR code up to the camera.' }}
                 </p>
                 <p class="text-[11px] text-brand-accent/90 font-medium bg-brand-accent/10 p-2 rounded border border-brand-accent/20">
                     💡 <strong>Tip:</strong> Sometimes QR codes are too small for webcams to read off a harware device. You can use a mobile companion application to scan the hardware wallet, and then export the Signed PSBT to {{ configService.config().brandName }} through this reader.
@@ -1103,7 +1142,9 @@
                 @if (urService.scanProgress() > 0) {
                     <div class="absolute bottom-0 left-0 right-0 bg-brand-card/95 backdrop-blur-sm p-3 border-t border-brand-accent/30 z-20">
                         <div class="flex justify-between text-xs text-brand-accent font-bold mb-2 tracking-wider">
-                            <span>{{ socket.ceremonyPhase() === 'GATHERING_NONCES' ? 'RECONSTRUCTING NONCE...' : 'RECONSTRUCTING SIGNATURE...' }}</span>
+                            <span>
+                                {{ socket.isDescriptorRoom() ? 'RECONSTRUCTING KEY EXPORT...' : (socket.ceremonyPhase() === 'GATHERING_NONCES' ? 'RECONSTRUCTING NONCE...' : 'RECONSTRUCTING SIGNATURE...') }}
+                            </span>
                             <span>{{ (urService.scanProgress() * 100).toFixed(0) }}%</span>
                         </div>
                         <div class="w-full bg-brand-bg rounded-full h-1.5 overflow-hidden">
@@ -1653,7 +1694,9 @@
         (openNudgeModal)="nudgeSigner($event.fingerprint, $event.label)"
         (openAlert)="openAlert($event.title, $event.message)"
         (openConfirm)="openConfirm($event.title, $event.message, $event.action, $event.isDestructive)"
-        (claimCoordinator)="claimRole($event)">
+        (claimCoordinator)="claimRole($event)"
+        (openExportQr)="openFountainModal()"
+        (openImportScanner)="startScanner()">
       </app-descriptor-room-view>
     } @else {
         <div class="grid lg:grid-cols-3 gap-8 transition-all duration-500 relative z-10" 
@@ -1852,12 +1895,12 @@
                             <div class="text-xs text-brand-text-muted mb-1">1. Export Setup File</div>
                             <div class="grid grid-cols-2 gap-2">
                                 <button id="btn-export-show-qr" 
-                                        (click)="socket.currentConstraints()?.canExportPsbt === false ? null : openFountainModal()" 
+                                        (click)="socket.currentConstraints()?.canExportPayload === false ? null : openFountainModal()" 
                                         class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                        [disabled]="socket.currentConstraints()?.canExportPsbt === false || socket.ceremonyPhase() === 'AGGREGATING_NONCES'"
-                                        [class]="socket.currentConstraints()?.canExportPsbt === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                                        [title]="socket.currentConstraints()?.canExportPsbt === false ? 'Your role restricts PSBT exports.' : ''">
-                                    @if (socket.currentConstraints()?.canExportPsbt === false) {
+                                        [disabled]="socket.currentConstraints()?.canExportPayload === false || socket.ceremonyPhase() === 'AGGREGATING_NONCES'"
+                                        [class]="socket.currentConstraints()?.canExportPayload === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canExportPayload === false ? 'Your role restricts PSBT exports.' : ''">
+                                    @if (socket.currentConstraints()?.canExportPayload === false) {
                                         <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                     } @else {
                                         <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
@@ -1865,12 +1908,12 @@
                                     Show QR
                                 </button>
                                 <button id="btn-export-download-file" 
-                                        (click)="socket.currentConstraints()?.canExportPsbt === false ? null : promptPsbtDownload()" 
+                                        (click)="socket.currentConstraints()?.canExportPayload === false ? null : promptPsbtDownload()" 
                                         class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                        [disabled]="socket.currentConstraints()?.canExportPsbt === false || socket.ceremonyPhase() === 'AGGREGATING_NONCES'"
-                                        [class]="socket.currentConstraints()?.canExportPsbt === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
-                                        [title]="socket.currentConstraints()?.canExportPsbt === false ? 'Your role restricts PSBT exports.' : ''">
-                                    @if (socket.currentConstraints()?.canExportPsbt === false) {
+                                        [disabled]="socket.currentConstraints()?.canExportPayload === false || socket.ceremonyPhase() === 'AGGREGATING_NONCES'"
+                                        [class]="socket.currentConstraints()?.canExportPayload === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canExportPayload === false ? 'Your role restricts PSBT exports.' : ''">
+                                    @if (socket.currentConstraints()?.canExportPayload === false) {
                                         <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                     } @else {
                                         <svg lucideDownloadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
@@ -1892,11 +1935,11 @@
                                 <div class="grid grid-cols-2 gap-2">
                                     <button id="btn-import-scan-qr" 
                                             (click)="startScanner()" 
-                                            [disabled]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false" 
+                                            [disabled]="isScanningSigned() || socket.currentConstraints()?.canContribute === false" 
                                             class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                            [class]="socket.currentConstraints()?.canUploadSignature === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                                            [title]="socket.currentConstraints()?.canUploadSignature === false ? 'Your role restricts nonce uploads.' : ''">
-                                        @if (socket.currentConstraints()?.canUploadSignature === false) {
+                                            [class]="socket.currentConstraints()?.canContribute === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                                            [title]="socket.currentConstraints()?.canContribute === false ? 'Your role restricts nonce uploads.' : ''">
+                                        @if (socket.currentConstraints()?.canContribute === false) {
                                             <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                         } @else {
                                             <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
@@ -1905,18 +1948,18 @@
                                     </button>
                                     <label id="btn-import-upload-file" 
                                         class="relative flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium"
-                                        [class.opacity-50]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false"
-                                        [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false"
-                                        [class]="socket.currentConstraints()?.canUploadSignature === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
-                                        [title]="socket.currentConstraints()?.canUploadSignature === false ? 'Your role restricts nonce uploads.' : ''">
+                                        [class.opacity-50]="isScanningSigned() || socket.currentConstraints()?.canContribute === false"
+                                        [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canContribute === false"
+                                        [class]="socket.currentConstraints()?.canContribute === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
+                                        [title]="socket.currentConstraints()?.canContribute === false ? 'Your role restricts nonce uploads.' : ''">
                                         
                                         <input type="file" (change)="onFileSelected($event, 'nonce')" accept=".psbt,.txt,.hex" 
                                             class="absolute inset-0 opacity-0 z-10" 
-                                            [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false"
-                                            [class.cursor-pointer]="!(isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false)"
-                                            [disabled]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false">
+                                            [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canContribute === false"
+                                            [class.cursor-pointer]="!(isScanningSigned() || socket.currentConstraints()?.canContribute === false)"
+                                            [disabled]="isScanningSigned() || socket.currentConstraints()?.canContribute === false">
                                         
-                                        @if (socket.currentConstraints()?.canUploadSignature === false) {
+                                        @if (socket.currentConstraints()?.canContribute === false) {
                                             <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                         } @else {
                                             <svg lucideUploadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
@@ -1935,12 +1978,12 @@
                             <div class="text-xs text-brand-text-muted mb-1">1. Export Unsigned Transaction</div>
                             <div class="grid grid-cols-2 gap-2">
                                 <button id="btn-export-show-qr" 
-                                        (click)="socket.currentConstraints()?.canExportPsbt === false || finalHex() ? null : openFountainModal()" 
+                                        (click)="socket.currentConstraints()?.canExportPayload === false || finalHex() ? null : openFountainModal()" 
                                         class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                        [disabled]="socket.currentConstraints()?.canExportPsbt === false || !!finalHex()"
-                                        [class]="socket.currentConstraints()?.canExportPsbt === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                                        [title]="socket.currentConstraints()?.canExportPsbt === false ? 'Your role restricts PSBT exports.' : finalHex() ? 'Transaction is already finalized.' : ''">
-                                    @if (socket.currentConstraints()?.canExportPsbt === false) {
+                                        [disabled]="socket.currentConstraints()?.canExportPayload === false || !!finalHex()"
+                                        [class]="socket.currentConstraints()?.canExportPayload === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canExportPayload === false ? 'Your role restricts PSBT exports.' : finalHex() ? 'Transaction is already finalized.' : ''">
+                                    @if (socket.currentConstraints()?.canExportPayload === false) {
                                         <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                     } @else {
                                         <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
@@ -1948,12 +1991,12 @@
                                     Show QR
                                 </button>
                                 <button id="btn-export-download-file" 
-                                        (click)="socket.currentConstraints()?.canExportPsbt === false || finalHex() ? null : promptPsbtDownload()" 
+                                        (click)="socket.currentConstraints()?.canExportPayload === false || finalHex() ? null : promptPsbtDownload()" 
                                         class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                        [disabled]="socket.currentConstraints()?.canExportPsbt === false || !!finalHex()"
-                                        [class]="socket.currentConstraints()?.canExportPsbt === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
-                                        [title]="socket.currentConstraints()?.canExportPsbt === false ? 'Your role restricts PSBT exports.' : finalHex() ? 'Transaction is already finalized.' : ''">
-                                    @if (socket.currentConstraints()?.canExportPsbt === false) {
+                                        [disabled]="socket.currentConstraints()?.canExportPayload === false || !!finalHex()"
+                                        [class]="socket.currentConstraints()?.canExportPayload === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canExportPayload === false ? 'Your role restricts PSBT exports.' : finalHex() ? 'Transaction is already finalized.' : ''">
+                                    @if (socket.currentConstraints()?.canExportPayload === false) {
                                         <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                     } @else {
                                         <svg lucideDownloadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
@@ -1971,11 +2014,11 @@
                             <div class="grid grid-cols-2 gap-2">
                                 <button id="btn-import-scan-qr" 
                                         (click)="startScanner()" 
-                                        [disabled]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()" 
+                                        [disabled]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()" 
                                         class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                        [class]="socket.currentConstraints()?.canUploadSignature === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                                        [title]="socket.currentConstraints()?.canUploadSignature === false ? 'Your role restricts signature uploads.' : finalHex() ? 'Transaction is already finalized.' : ''">
-                                    @if (socket.currentConstraints()?.canUploadSignature === false) {
+                                        [class]="socket.currentConstraints()?.canContribute === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canContribute === false ? 'Your role restricts signature uploads.' : finalHex() ? 'Transaction is already finalized.' : ''">
+                                    @if (socket.currentConstraints()?.canContribute === false) {
                                         <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                     } @else {
                                         <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
@@ -1984,18 +2027,18 @@
                                 </button>
                                 <label id="btn-import-upload-file" 
                                     class="relative flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium"
-                                    [class.opacity-50]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()"
-                                    [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()"
-                                    [class]="socket.currentConstraints()?.canUploadSignature === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
-                                    [title]="socket.currentConstraints()?.canUploadSignature === false ? 'Your role restricts signature uploads.' : finalHex() ? 'Transaction is already finalized.' : ''">
+                                    [class.opacity-50]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()"
+                                    [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()"
+                                    [class]="socket.currentConstraints()?.canContribute === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
+                                    [title]="socket.currentConstraints()?.canContribute === false ? 'Your role restricts signature uploads.' : finalHex() ? 'Transaction is already finalized.' : ''">
                                     
                                     <input type="file" (change)="onFileSelected($event, 'signature')" accept=".psbt,.txt,.hex" 
                                         class="absolute inset-0 opacity-0 z-10" 
-                                        [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()"
-                                        [class.cursor-pointer]="!(isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex())"
-                                        [disabled]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()">
+                                        [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()"
+                                        [class.cursor-pointer]="!(isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex())"
+                                        [disabled]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()">
                                     
-                                    @if (socket.currentConstraints()?.canUploadSignature === false) {
+                                    @if (socket.currentConstraints()?.canContribute === false) {
                                         <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                     } @else {
                                         <svg lucideUploadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>

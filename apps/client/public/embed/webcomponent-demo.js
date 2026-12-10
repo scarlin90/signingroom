@@ -91,8 +91,8 @@ function mountWidget(roomId = null, key = null, viewMode = null) {
         const c = data.constraints || {};
         
         const allowed = [];
-        if (c.canUploadSignature) allowed.push('Sign');
-        if (c.canExportPsbt) allowed.push('PSBT');
+        if (c.canContribute) allowed.push('Sign');
+        if (c.canExportPayload) allowed.push('PSBT');
         if (c.canExportAudit) allowed.push('Audit');
         if (c.canViewDetails) allowed.push('TxDetails');
         if (c.canViewSigners) allowed.push('Signers');

@@ -86,8 +86,8 @@ function isValidBlindedKey(key: unknown): key is string {
 
 export interface RoleConstraints {
     tokenId?: string;
-    canUploadSignature: boolean;
-    canExportPsbt: boolean;
+    canContribute: boolean;
+    canExportPayload: boolean;
     canExportAudit: boolean;
 }
 
@@ -108,7 +108,7 @@ interface SessionData {
     lastMsgTime: number;
     ip: string;
     encryptedDisplayName?: string;
-    constraints?: { canUploadSignature: boolean };
+    constraints?: { canContribute: boolean };
     meta?: MessageMetadata;
 }
 
@@ -911,7 +911,7 @@ export class SigningRoom implements DurableObject {
                         'ATTEST_DESCRIPTOR',
                     ]);
 
-                    if (UPLOAD_ROUTES.has(msg.type) && session.constraints.canUploadSignature === false) {
+                    if (UPLOAD_ROUTES.has(msg.type) && session.constraints.canContribute === false) {
                         return webSocket.send(
                             JSON.stringify({
                                 type: 'ERROR_POLICY_VIOLATION',
@@ -1003,7 +1003,7 @@ export class SigningRoom implements DurableObject {
                     if (this.roomState?.roleTokens && this.roomState.roleTokens[tokenHash]) {
                         const roleData = this.roomState.roleTokens[tokenHash];
 
-                        this.sessions.set(webSocket, { ...session!, constraints: { canUploadSignature: roleData.canUpload } });
+                        this.sessions.set(webSocket, { ...session!, constraints: { canContribute: roleData.canUpload } });
 
                         webSocket.send(JSON.stringify({ 
                             type: 'CONSTRAINT_UPDATE', 

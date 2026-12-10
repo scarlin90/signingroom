@@ -249,8 +249,8 @@ export class SocketService {
 
       if (syncData.strictRoles && this.role() !== 'admin' && !this.currentConstraints()) {
         this.currentConstraints.set({
-          canUploadSignature: false,
-          canExportPsbt: false,
+          canContribute: false,
+          canExportPayload: false,
           canExportAudit: false,
           canViewDetails: false,
           canViewSigners: false,
@@ -514,8 +514,8 @@ export class SocketService {
   }
 
   public async generateAndRegisterRole(flags: {
-    canUploadSignature: boolean;
-    canExportPsbt: boolean;
+    canContribute: boolean;
+    canExportPayload: boolean;
     canExportAudit: boolean;
     canViewDetails: boolean;
     canViewSigners: boolean;

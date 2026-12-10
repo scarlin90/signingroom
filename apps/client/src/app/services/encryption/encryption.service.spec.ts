@@ -509,8 +509,8 @@ describe('EncryptionService (Angular Wrapper)', () => {
     const roleTokenId = roleTokenPt.substring(0, 8);
     const roleFlagsPt = JSON.stringify({
       tokenId: roleTokenId,
-      canUploadSignature: true,
-      canExportPsbt: false,
+      canContribute: true,
+      canExportPayload: false,
       canExportAudit: false,
       canViewDetails: true,
       canViewSigners: true,

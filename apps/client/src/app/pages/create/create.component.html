@@ -286,7 +286,7 @@
                     [class.bg-brand-bg]="selectedNetwork() !== net"
                     [class.border-brand-card-border]="selectedNetwork() !== net"
                     [class.text-brand-text-muted]="selectedNetwork() !== net">
-              {{ net }}
+              {{ formatNetworkLabel(net) }}
             </button>
           }
         </div>
@@ -494,8 +494,8 @@
           <div>
             <div class="text-rose-200 text-xs font-bold mb-1">Network Mismatch</div>
             <p class="text-rose-400 text-[10px]">
-              Selected: <strong>{{ selectedNetwork() | titlecase }}</strong>. 
-              PSBT: <strong>{{ psbtAnalysis()?.detectedNetwork | titlecase }}</strong>.
+              Selected: <strong>{{ formatNetworkLabel(selectedNetwork()) }}</strong>.
+              PSBT: <strong>{{ formatNetworkLabel(psbtAnalysis()?.detectedNetwork) }}</strong>.
             </p>
           </div>
         </div>
@@ -552,7 +552,7 @@
                     [class.bg-brand-bg]="selectedNetwork() !== net"
                     [class.border-brand-card-border]="selectedNetwork() !== net"
                     [class.text-brand-text-muted]="selectedNetwork() !== net">
-              {{ net }}
+              {{ formatNetworkLabel(net) }}
             </button>
           }
         </div>
@@ -679,6 +679,19 @@
         </div>
       }
 
+      @if (isDescriptorNetworkMismatch()) {
+        <div class="mb-4 p-3 bg-rose-950/30 border border-rose-900/50 rounded-xl flex items-start gap-3">
+          <svg lucideAlertTriangle class="w-5 h-5 text-rose-500 shrink-0 mt-0.5"></svg>
+          <div>
+            <div class="text-rose-200 text-xs font-bold mb-1">Network Mismatch</div>
+            <p class="text-rose-400 text-[10px]">
+              Selected: <strong>{{ formatNetworkLabel(selectedNetwork()) }}</strong>.
+              Descriptor keys are for <strong>{{ detectedDescriptorNetwork() === 'bitcoin' ? 'Mainnet' : 'Testnet / Signet' }}</strong>.
+            </p>
+          </div>
+        </div>
+      }
+
       @if (descriptorError()) {
         <div class="mb-4 p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl flex items-start gap-2.5">
           <svg lucideAlertTriangle class="w-4 h-4 text-rose-400 shrink-0 mt-0.5"></svg>
@@ -687,7 +700,7 @@
       }
 
       <button id="btn-launch-descriptor-room" (click)="launchDescriptorRoom()"
-              [disabled]="isLoading() || (isCustomMode() && !customDescriptorPreview()?.valid)"
+           [disabled]="isLoading() || (isCustomMode() && (!customDescriptorPreview()?.valid || isDescriptorNetworkMismatch()))"
               class="w-full py-4 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold rounded-xl transition shadow-lg shadow-brand-accent/20 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
         @if (isLoading()) {
           <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg>

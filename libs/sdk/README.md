@@ -101,8 +101,8 @@ The Coordinator can generate cryptographically secure, capability-restricted rol
 ```javascript
 // Generate a Standard Signer Role
 const signerRole = await coordinator.generateAndRegisterRole({
-  canUploadSignature: true,
-  canExportPsbt: true,
+  canContribute: true,
+  canExportPayload: true,
   canExportAudit: false,
   canViewDetails: true,
   canViewSigners: true,
@@ -111,8 +111,8 @@ const signerRole = await coordinator.generateAndRegisterRole({
 
 // Generate an Auditor / Observer Role
 const auditorRole = await coordinator.generateAndRegisterRole({
-  canUploadSignature: false,
-  canExportPsbt: false,
+  canContribute: false,
+  canExportPayload: false,
   canExportAudit: true,
   canViewDetails: true,
   canViewSigners: true,

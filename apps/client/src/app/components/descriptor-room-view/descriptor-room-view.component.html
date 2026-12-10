@@ -110,12 +110,12 @@
       }
     </div>
 
-    <!-- CARD 2: SIGNER ACTIONS (MIRRORS PSBT SIGNER ACTIONS) -->
+    <!-- CARD 2: SIGNER ACTIONS -->
     <div id="card-descriptor-actions" class="bg-brand-card border border-brand-card-border rounded-xl p-6">
 
       <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2 mb-4">Signer Actions</h2>
 
-      <!-- 2-Step Progress Indicator for Standard Ceremonies (Mirrors MuSig2 Indicator) -->
+      <!-- 2-Step Progress Indicator (Standard Mode) -->
       @if (!isCustomMode()) {
         @let isStep1 = !activeDescriptor() || unpublishedKeys().length > 0;
         @let allDone = socket.descriptorProgress().allAttested;
@@ -137,7 +137,6 @@
           </div>
 
           <div class="flex items-center">
-            <!-- Step 1 Node -->
             <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 border-brand-accent transition-all duration-500"
                  [class.bg-brand-accent/20]="isStep1"
                  [class.bg-brand-accent]="!isStep1">
@@ -148,14 +147,12 @@
               }
             </div>
 
-            <!-- Connector Line -->
             <div class="w-10 h-0.5 bg-brand-card-border overflow-hidden relative">
               <div class="h-full bg-brand-accent transition-all duration-700 ease-in-out"
                    [class.w-0]="isStep1"
                    [class.w-full]="!isStep1"></div>
             </div>
 
-            <!-- Step 2 Node -->
             <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 transition-all duration-500"
                  [class.border-brand-card-border]="isStep1"
                  [class.bg-brand-bg]="isStep1"
@@ -173,34 +170,33 @@
           @if (!isStep1 && !allDone) {
             <div class="mt-3 p-2.5 rounded-lg bg-brand-accent/10 border border-brand-accent/30 flex items-center gap-2 text-xs text-brand-accent font-medium animate-in fade-in slide-in-from-top-2 duration-300">
               <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
-              <span>Canonical descriptor published! Cosigners can now verify and attest in the Signers panel.</span>
+              <span>Canonical descriptor published! Export to your wallet to verify, then attest below.</span>
             </div>
           }
         </div>
       }
 
-      <!-- 2-Column Top Action Bar -->
+      <!-- 2-Column Action Bar -->
+      @let importDisabled = !canUpload() || socket.descriptorProgress().allAttested || (!isCustomMode() && isRoomFullOfKeys()) || isSubmittingKey() || isAttesting();
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 
-        <!-- Column 1: Export Canonical Descriptor -->
+        <!-- Column 1: Export Wallet Descriptor -->
         <div class="flex flex-col gap-2" [class.opacity-50]="!activeDescriptor()">
           <div class="text-xs text-brand-text-muted mb-1">1. Export Wallet Descriptor</div>
           <div class="grid grid-cols-2 gap-2">
-            <button id="btn-copy-descriptor"
+            <button id="btn-export-descriptor-qr"
                     type="button"
-                    (click)="!canExport() || !activeDescriptor() ? null : copyDescriptor()"
+                    (click)="!canExport() || !activeDescriptor() ? null : openExportQr.emit()"
                     [disabled]="!canExport() || !activeDescriptor()"
                     class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     [class]="!canExport() ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                    [title]="!canExport() ? 'Your role restricts descriptor exports.' : !activeDescriptor() ? 'Waiting for canonical descriptor.' : ''">
+                    [title]="!canExport() ? 'Your role restricts descriptor exports.' : !activeDescriptor() ? 'Waiting for canonical descriptor.' : 'Display animated BBQr / UR QR code'">
               @if (!canExport()) {
                 <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
-              } @else if (copiedDescriptor()) {
-                <svg lucideCheck class="mr-2 text-brand-accent w-[18px] h-[18px]"></svg>
               } @else {
-                <svg lucideCopy class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
+                <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
               }
-              {{ copiedDescriptor() ? 'Copied' : 'Copy Text' }}
+              Show QR
             </button>
 
             <button id="btn-download-descriptor"
@@ -209,183 +205,114 @@
                     [disabled]="!canExport() || !activeDescriptor()"
                     class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     [class]="!canExport() ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
-                    [title]="!canExport() ? 'Your role restricts descriptor exports.' : !activeDescriptor() ? 'Waiting for canonical descriptor.' : ''">
+                    [title]="!canExport() ? 'Your role restricts descriptor exports.' : !activeDescriptor() ? 'Waiting for canonical descriptor.' : 'Download BIP-380 descriptor file'">
               @if (!canExport()) {
                 <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
               } @else {
                 <svg lucideDownloadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
               }
-              Download .txt
+              Download File
             </button>
           </div>
         </div>
 
-        <!-- Column 2: Coordinator Publish / Ceremony Status -->
-        <div class="flex flex-col gap-2">
+        <!-- Column 2: Import Key Origin / Verify & Attest -->
+        <div class="flex flex-col gap-2" [class.opacity-50]="socket.descriptorProgress().allAttested || (!isCustomMode() && isRoomFullOfKeys())">
           <div class="text-xs text-brand-text-muted mb-1">
-            {{ isCustomMode() ? '2. Verification Status' : '2. Publish Canonical Descriptor' }}
+            {{ isCustomMode() ? '2. Import Key to Attest' : '2. Import Key Origin' }}
           </div>
 
-          @if (socket.isCoordinator() && readyToPublish()) {
-            <button id="btn-publish-descriptor"
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-import-key-scan-qr"
                     type="button"
-                    (click)="publishFromCollectedKeys()"
-                    [disabled]="isPublishing()"
-                    class="w-full p-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-sm rounded-lg transition shadow-lg shadow-brand-accent/20 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
-              @if (isPublishing()) {
-                <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Publishing...
+                    (click)="importDisabled ? null : openImportScanner.emit()"
+                    [disabled]="importDisabled"
+                    class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    [class]="!canUpload() ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                    [title]="!canUpload() ? 'Your role restricts key uploads.' : 'Scan UR, BBQr, or static key QR'">
+              @if (!canUpload()) {
+                <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
               } @else {
-                <svg lucideShield class="w-4 h-4"></svg>
-                Publish {{ policy()?.threshold }}-of-{{ expectedCosigners() }} Descriptor
+                <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
               }
+              Scan QR
             </button>
-          } @else if (socket.descriptorProgress().allAttested) {
-            <div class="flex items-center justify-center p-3 border border-emerald-500/30 rounded-lg bg-emerald-500/10 text-emerald-400 text-sm font-medium gap-2">
-              <svg lucideShieldCheck class="w-4 h-4"></svg>
-              All Cosigners Attested
-            </div>
-          } @else if (activeDescriptor()) {
-            <div class="flex items-center justify-center p-3 border border-brand-card-border rounded-lg bg-brand-bg text-brand-text-muted text-sm font-medium gap-2">
-              <svg lucideCheckCircle class="w-4 h-4 text-brand-accent"></svg>
-              Descriptor Active &middot; Awaiting Attestations
-            </div>
-          } @else if (isRoomFullOfKeys()) {
-            <div class="flex items-center justify-center p-3 border border-brand-card-border rounded-lg bg-brand-bg text-brand-text-muted text-sm font-medium gap-2">
-              <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg>
-              Waiting for Coordinator to Publish
-            </div>
-          } @else {
-            <div class="flex items-center justify-center p-3 border border-brand-card-border rounded-lg bg-brand-bg text-brand-text-muted text-sm font-medium gap-2">
-              <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg>
-              Collecting Keys ({{ socket.keyOrigins().length }} / {{ expectedCosigners() }})
-            </div>
-          }
+
+            <label id="btn-import-key-upload-file"
+                   class="relative flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium"
+                   [class.opacity-50]="importDisabled"
+                   [class.cursor-not-allowed]="importDisabled"
+                   [class]="!canUpload() ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
+                   [title]="!canUpload() ? 'Your role restricts key uploads.' : 'Upload JSON keystore or .txt export'">
+              <input type="file"
+                     (change)="onKeyOriginFileSelected($event)"
+                     accept=".json,.txt"
+                     class="absolute inset-0 opacity-0 z-10"
+                     [class.cursor-not-allowed]="importDisabled"
+                     [class.cursor-pointer]="!importDisabled"
+                     [disabled]="importDisabled" />
+              @if (!canUpload()) {
+                <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+              } @else {
+                <svg lucideUploadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
+              }
+              Upload File
+            </label>
+          </div>
         </div>
       </div>
 
-      <!-- Inline Key Contribution / Standard Attest / Custom Attest -->
-      @if (!socket.descriptorProgress().allAttested) {
-        @if (isCustomMode()) {
-          <div id="card-custom-attest" class="mt-6 pt-5 border-t border-brand-card-border/60">
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-bold uppercase tracking-wider text-brand-text">Verify &amp; Attest Your Key</span>
-              <span class="text-[11px] font-mono text-brand-text-muted">
-                {{ socket.descriptorProgress().attestationsCount }} / {{ expectedCosigners() }} Attested
-              </span>
-            </div>
-            <p class="text-xs text-brand-text-muted mb-3">
-              Paste your hardware wallet's key-origin expression to locally verify it exists in the descriptor below and record your attestation.
-            </p>
+      <!-- Coordinator Publish CTA (Standard Mode) -->
+      @if (socket.isCoordinator() && readyToPublish()) {
+        <button id="btn-publish-descriptor"
+                type="button"
+                (click)="publishFromCollectedKeys()"
+                [disabled]="isPublishing()"
+                class="mt-5 w-full py-3.5 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-sm rounded-xl transition shadow-lg shadow-brand-accent/20 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+          @if (isPublishing()) {
+            <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Publishing Canonical Descriptor...
+          } @else {
+            <svg lucideShield class="w-4 h-4"></svg>
+            Publish Canonical {{ policy()?.threshold }}-of-{{ expectedCosigners() }} Descriptor
+          }
+        </button>
+      }
 
-            <div class="space-y-3">
-              <textarea id="input-custom-attest-key" rows="2"
-                        [ngModel]="customAttestInput()" (ngModelChange)="customAttestInput.set($event)"
-                        [disabled]="!canUpload() || isAttesting()"
-                        placeholder="[a1b2c3d4/48h/0h/0h/2h]xpub6D..."
-                        class="w-full bg-brand-bg border border-brand-card-border text-brand-text rounded-lg p-3 font-mono text-xs outline-none focus:border-brand-accent resize-none disabled:opacity-50"></textarea>
-
-              <button id="btn-custom-attest"
-                      type="button"
-                      (click)="attestFromKeyOrigin()"
-                      [disabled]="!canUpload() || !customAttestInput().trim() || isAttesting()"
-                      class="w-full py-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
-                @if (!canUpload()) {
-                  <svg lucideLock class="w-4 h-4"></svg> Restricted
-                } @else if (isAttesting()) {
-                  <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Verifying &amp; Attesting...
-                } @else {
-                  <svg lucideShieldCheck class="w-4 h-4"></svg> Verify Key &amp; Attest Descriptor
-                }
-              </button>
-            </div>
-          </div>
-        } @else if (!isRoomFullOfKeys()) {
-          <div id="card-upload-key-origin" class="mt-6 pt-5 border-t border-brand-card-border/60">
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-bold uppercase tracking-wider text-brand-text">Contribute Key Origin (Xpub)</span>
-              <span class="text-xs font-mono font-bold text-brand-accent">
-                {{ socket.keyOrigins().length }} / {{ expectedCosigners() }} Keys
-              </span>
-            </div>
-            <p class="text-xs text-brand-text-muted mb-3">
-              Paste your hardware wallet's key-origin expression. It is end-to-end encrypted before leaving your browser.
-            </p>
-
-            <div class="space-y-3">
-              <textarea id="input-key-origin" rows="2"
-                        [ngModel]="keyOriginInput()" (ngModelChange)="keyOriginInput.set($event)"
-                        [disabled]="!canUpload() || isSubmittingKey()"
-                        placeholder="[a1b2c3d4/48h/0h/0h/2h]xpub6D..."
-                        class="w-full bg-brand-bg border border-brand-card-border text-brand-text rounded-lg p-3 font-mono text-xs outline-none focus:border-brand-accent resize-none disabled:opacity-50"></textarea>
-
-              <div class="flex flex-col sm:flex-row gap-3">
-                <input id="input-key-origin-label" type="text" maxlength="64"
-                       [ngModel]="deviceLabelInput()" (ngModelChange)="deviceLabelInput.set($event)"
-                       [disabled]="!canUpload() || isSubmittingKey()"
-                       placeholder="Optional device label (e.g. Alice Coldcard)"
-                       class="flex-1 bg-brand-bg border border-brand-card-border text-brand-text rounded-lg px-3 py-2.5 text-xs outline-none focus:border-brand-accent disabled:opacity-50" />
-
-                <button id="btn-submit-key-origin"
+      <!-- Step 2 Attestation Buttons (Standard Mode once Descriptor is Published) -->
+      @if (!isCustomMode() && !socket.descriptorProgress().allAttested && activeDescriptor() && unpublishedKeys().length === 0) {
+        <div id="card-standard-attest" class="mt-5 pt-4 border-t border-brand-card-border/60">
+          @if (myAttestableKeys().length > 0 && canUpload()) {
+            <div class="space-y-2">
+              @for (k of myAttestableKeys(); track k.fingerprint) {
+                <button [id]="'btn-attest-' + k.fingerprint"
                         type="button"
-                        (click)="submitKeyOrigin()"
-                        [disabled]="!canUpload() || !keyOriginInput().trim() || isSubmittingKey()"
-                        class="px-5 py-2.5 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-xs rounded-lg transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
-                  @if (!canUpload()) {
-                    <svg lucideLock class="w-4 h-4"></svg> Restricted
-                  } @else if (isSubmittingKey()) {
-                    <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Uploading...
+                        (click)="attestKey(k.fingerprint)"
+                        [disabled]="isAttesting()"
+                        class="w-full py-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
+                  @if (isAttesting()) {
+                    <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Submitting...
                   } @else {
-                    <svg lucideUploadCloud class="w-4 h-4"></svg> Upload Key Origin
+                    <svg lucideShieldCheck class="w-4 h-4"></svg>
+                    Attest as {{ getSignerLabel(k) || 'Signer' }} ({{ k.fingerprint }})
                   }
                 </button>
-              </div>
+              }
             </div>
-          </div>
-        } @else if (activeDescriptor() && unpublishedKeys().length === 0) {
-          <div id="card-standard-attest" class="mt-6 pt-5 border-t border-brand-card-border/60">
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-bold uppercase tracking-wider text-brand-text">Verify &amp; Attest Your Key</span>
-              <span class="text-[11px] font-mono text-brand-text-muted">
-                {{ socket.descriptorProgress().attestationsCount }} / {{ expectedCosigners() }} Attested
-              </span>
+          } @else if (myFingerprints().length > 0) {
+            <div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2.5 text-xs text-emerald-400">
+              <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
+              <span>Your key origin has been attested. Waiting for remaining cosigners.</span>
             </div>
-
-            @if (myAttestableKeys().length > 0 && canUpload()) {
-              <p class="text-xs text-brand-text-muted mb-3">
-                Confirm your fingerprint, derivation path, and quorum policy in Descriptor Details below, then attest to record your approval.
-              </p>
-              <div class="space-y-2">
-                @for (k of myAttestableKeys(); track k.fingerprint) {
-                  <button [id]="'btn-attest-' + k.fingerprint"
-                          type="button"
-                          (click)="attestKey(k.fingerprint)"
-                          [disabled]="isAttesting()"
-                          class="w-full py-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer">
-                    @if (isAttesting()) {
-                      <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> Submitting...
-                    } @else {
-                      <svg lucideShieldCheck class="w-4 h-4"></svg>
-                      Attest as {{ getSignerLabel(k) || 'Signer' }} ({{ k.fingerprint }})
-                    }
-                  </button>
-                }
-              </div>
-            } @else if (myFingerprints().length > 0) {
-              <div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2.5 text-xs text-emerald-400">
-                <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
-                <span>Your key origin has been attested. Waiting for remaining cosigners to attest.</span>
-              </div>
-            } @else {
-              <p class="text-xs text-brand-text-muted">
-                Waiting for each cosigner to verify and attest from the session where they uploaded their key origin.
-              </p>
-            }
-          </div>
-        }
+          } @else {
+            <p class="text-xs text-brand-text-muted text-center">
+              Waiting for each cosigner to verify and attest from their session.
+            </p>
+          }
+        </div>
       }
     </div>
 
-    <!-- CARD 3: DESCRIPTOR DETAILS (MIRRORS TRANSACTION DETAILS) -->
+    <!-- CARD 3: DESCRIPTOR DETAILS -->
     <div id="card-descriptor-details" class="relative bg-brand-card border border-brand-card-border rounded-xl p-5 min-h-[400px] overflow-hidden">
 
       <div class="flex justify-between items-center mb-4 relative z-20">
@@ -463,7 +390,7 @@
           </div>
         </div>
 
-        <!-- Tabs (Mirrors Inputs / Outputs Tab Switcher) -->
+        <!-- Tabs -->
         <div class="w-full flex bg-brand-bg p-1 rounded-lg border border-brand-card-border mb-4">
           <button id="btn-tab-key-origins"
                   type="button"
@@ -488,7 +415,7 @@
         </div>
 
         @if (detailsTab() === 'keys') {
-          <!-- Search Bar (Mirrors Address Search) -->
+          <!-- Search Bar -->
           <div class="mb-4 relative flex items-center">
             <svg lucideSearch class="w-4 h-4 text-brand-text-muted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"></svg>
             <input type="text"
@@ -502,7 +429,7 @@
             </div>
           </div>
 
-          <!-- Itemized Key Origin Cards (Mirrors Input / Output Cards) -->
+          <!-- Itemized Key Origin Cards -->
           <div class="space-y-3 overflow-y-auto max-h-[400px] pr-2 custom-scrollbar">
             @for (k of filteredKeyOrigins(); track k.fingerprint) {
               @let attested = isKeyAttested(k.fingerprint);
@@ -687,7 +614,7 @@
                 <button type="button"
                         (click)="downloadDescriptor()"
                         class="py-2 px-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg text-xs font-bold rounded-lg transition flex items-center justify-center gap-2 cursor-pointer">
-                  <svg lucideDownload class="w-3 h-3"></svg> Download .txt
+                  <svg lucideDownload class="w-3 h-3"></svg> Download
                 </button>
               </div>
             }

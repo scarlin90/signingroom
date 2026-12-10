@@ -13,6 +13,7 @@ import {
   Inject,
   PLATFORM_ID,
   HostListener,
+  ViewChild
 } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -65,7 +66,7 @@ import { UrService } from '../../services/ur/ur.service';
 import { base64, hex } from '@scure/base';
 import { WidgetDispatcherService } from '../../services/widget-dispatcher/widget-dispatcher.service';
 import { PrivacySection } from '../../models/widget-events.model';
-import { EncryptionEngine, TxDerivationInfo, PsbtUtils } from '@signing-room/sdk';
+import { EncryptionEngine, TxDerivationInfo, PsbtUtils, DescriptorUtils } from '@signing-room/sdk';
 import { ConfigService } from '../../services/config/config.service';
 import { DescriptorRoomViewComponent } from '../../components/descriptor-room-view/descriptor-room-view.component';
 import {
@@ -136,6 +137,10 @@ export class RoomComponent implements OnInit, OnDestroy {
   onBeforeUnload() {
     this.socket.disconnect();
   }
+
+  @ViewChild(DescriptorRoomViewComponent)
+  private descriptorRoomView?: DescriptorRoomViewComponent;
+  public descriptorQrTarget = signal<'external-json' | 'multipath'>('external-json');
 
   readonly Math = Math;
 
@@ -251,8 +256,8 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   // --- Granular Role Generation Signals ---
   public roleFlags = signal({
-    canUploadSignature: true,
-    canExportPsbt: true,
+    canContribute: true,
+    canExportPayload: true,
     canViewDetails: true,
     canExportAudit: false,
     canViewSigners: false,
@@ -1544,10 +1549,27 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   openFountainModal() {
+    if (this.socket.isDescriptorRoom()) {
+      this.exportFormat.set('bbqr');
+    }
     this.regenerateFrames();
     this.showFountainModal.set(true);
     this.isFountainRevealed.set(false);
-    this.dispatcher.emitModalView('Export PSBT (Air-Gapped)');
+    this.dispatcher.emitModalView(
+      this.socket.isDescriptorRoom()
+        ? 'Export Descriptor (Air-Gapped)'
+        : 'Export PSBT (Air-Gapped)',
+    );
+  }
+
+  setDescriptorQrTarget(target: 'external-json' | 'multipath') {
+    this.descriptorQrTarget.set(target);
+    if (this.showFountainModal()) {
+      this.regenerateFrames();
+      if (this.isFountainRevealed()) {
+        this.startFountainAnimation();
+      }
+    }
   }
 
   setExportFormat(format: 'ur' | 'bbqr') {
@@ -1565,9 +1587,29 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   regenerateFrames() {
     const state = this.socket.roomState();
-    const psbtData = state?.psbt || state?.transientPsbt;
-    if (!psbtData) return;
     try {
+      if (this.socket.isDescriptorRoom()) {
+        const desc = state?.canonicalDescriptor || state?.descriptor;
+        if (!desc) return;
+
+        const isExternal = this.descriptorQrTarget() === 'external-json';
+        const payload = isExternal
+          ? DescriptorUtils.toExternalDescriptorExport(desc, state?.roomName || 'SigningRoom')
+              .externalDescriptor
+          : desc;
+
+        if (this.exportFormat() === 'bbqr') {
+          this.activeFountainFrames = this.urService.generateBBQrTextFrames(payload, 'U');
+        } else {
+          this.activeFountainFrames = this.urService.generateUrTextFrames(payload);
+        }
+        this.currentFrameIndex.set(0);
+        return;
+      }
+
+      const psbtData = state?.psbt || state?.transientPsbt;
+      if (!psbtData) return;
+
       if (this.exportFormat() === 'ur') {
         this.activeFountainFrames = this.urService.generateFrames(psbtData);
       } else {
@@ -1697,8 +1739,16 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   handleScanResult(decodedText: string) {
-    const fullHex = this.urService.processFragment(decodedText);
+    if (this.socket.isDescriptorRoom()) {
+      const text = this.urService.processTextFragment(decodedText);
+      if (text) {
+        this.stopScanner();
+        void this.descriptorRoomView?.handleImportedKeyData(text);
+      }
+      return;
+    }
 
+    const fullHex = this.urService.processFragment(decodedText);
     if (fullHex) {
       this.stopScanner();
       this.processScannedData(fullHex);
