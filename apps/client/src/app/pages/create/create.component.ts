@@ -159,6 +159,52 @@ export class CreateComponent implements OnInit {
     }
 
     if (event.data?.type === 'SIGNING_ROOM_COMMAND') {
+      if (event.data.action === 'LOAD_DESCRIPTOR' && event.data.payload !== undefined) {
+        const hostNetwork = this.route.snapshot.queryParamMap.get('network');
+        const payload = event.data.payload;
+
+        if (typeof payload === 'string') {
+          if (hostNetwork) this.selectedNetwork.set(hostNetwork as any);
+          this.selectScriptType('custom');
+          this.customDescriptorInput.set(payload.trim());
+
+          const preview = this.customDescriptorPreview();
+          if (!preview?.valid) {
+            window.parent.postMessage(
+              {
+                type: 'SIGNING_ROOM_EVENT',
+                action: 'signingError',
+                payload: {
+                  code: 'DESCRIPTOR_INVALID',
+                  message: preview?.error || 'Failed to parse output descriptor.',
+                },
+              },
+              this.expectedHost,
+            );
+            return;
+          }
+        } else if (typeof payload === 'object' && payload !== null) {
+          const targetNet = payload.network || hostNetwork;
+          if (targetNet) this.selectedNetwork.set(targetNet as any);
+
+          if (payload.scriptType) {
+            this.selectScriptType(payload.scriptType);
+          }
+          if (payload.totalCosigners) {
+            this.updateTotalCosigners(payload.totalCosigners);
+          }
+          if (payload.threshold) {
+            this.updateQuorumThreshold(payload.threshold);
+          }
+          if (payload.descriptor) {
+            this.selectScriptType('custom');
+            this.customDescriptorInput.set(String(payload.descriptor).trim());
+          }
+        }
+
+        this.showCreateDescriptorModal.set(true);
+      }
+
       if (event.data.action === 'LOAD_PSBT' && event.data.payload) {
         const hostNetwork = this.route.snapshot.queryParamMap.get('network');
         if (hostNetwork) {
@@ -246,7 +292,7 @@ export class CreateComponent implements OnInit {
       );
 
       sessionStorage.setItem(`admin_token_${createRoomPayload.localData.roomId}`, encryptedToken);
-      this.dispatcher.emitRoomCreated(createRoomPayload.localData.roomId, this.selectedNetwork());
+      this.dispatcher.emitRoomCreated(createRoomPayload.localData.roomId, this.selectedNetwork(), 'psbt');
 
       let fullFragment = encodeURIComponent(createRoomPayload.localData.encryptionKey);
       if (defaultRoleToken) {
@@ -331,7 +377,7 @@ export class CreateComponent implements OnInit {
       );
 
       sessionStorage.setItem(`admin_token_${createRoomPayload.localData.roomId}`, encryptedToken);
-      this.dispatcher.emitRoomCreated(createRoomPayload.localData.roomId, this.selectedNetwork());
+      this.dispatcher.emitRoomCreated(createRoomPayload.localData.roomId, this.selectedNetwork(), 'descriptor');
 
       let fullFragment = encodeURIComponent(createRoomPayload.localData.encryptionKey);
       if (defaultRoleToken) {

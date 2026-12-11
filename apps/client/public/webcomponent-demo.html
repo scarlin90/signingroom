@@ -112,8 +112,9 @@
                     
                     <div class="card">
                         <h2>Coordinator Flow</h2>
-                        <p>Simulate the wallet generating a PSBT and passing it directly to the widget.</p>
+                        <p>Simulate the wallet injecting a PSBT or launching a Descriptor Room directly into the widget.</p>
                         <button class="btn" id="inject-btn" style="margin-top: 10px;">Inject PSBT</button>
+                        <button class="btn btn-outline" id="inject-descriptor-btn">Start Descriptor Room (2-of-3)</button>
                     </div>
 
                     <div class="card">
@@ -190,6 +191,10 @@ yarn add @signing-room/embed
                             <td>Sets the Bitcoin network. Options: <code>bitcoin</code>, <code>testnet</code>, <code>signet</code>. (Default: <code>bitcoin</code>)</td>
                         </tr>
                         <tr>
+                            <td><code>room-type</code></td>
+                            <td>(Optional) Sets the creation flow type when launching a new room. Options: <code>psbt</code>, <code>descriptor</code>. (Default: <code>psbt</code>). Not required when joining via <code>room-id</code>.</td>
+                        </tr>
+                        <tr>
                             <td><code>relay-endpoint</code></td>
                             <td>(Required) Sets the relay server URL.</td>
                         </tr>
@@ -233,6 +238,20 @@ document.<span class="code-attr">getElementById</span>(<span class="code-string"
     widget.<span class="code-attr">loadPsbt</span>(base64Psbt);
 }, <span class="code-string">50</span>);
                 </div>
+
+                <p class="mt-6">To launch a <strong>Descriptor Room</strong> for remote multisig wallet setup, call <code>loadDescriptor()</code> with either a policy config object (Standard mode) or a raw BIP-380 descriptor string (Custom / Miniscript mode):</p>
+                <div class="code-block">
+<span class="code-comment">// Option A: Standard Multisig / MuSig2 Descriptor Room</span>
+widget.<span class="code-attr">setAttribute</span>(<span class="code-string">'room-type'</span>, <span class="code-string">'descriptor'</span>);
+widget.<span class="code-attr">loadDescriptor</span>({
+    scriptType: <span class="code-string">'wsh-sortedmulti'</span>, <span class="code-comment">// 'sh-sortedmulti' | 'sh-wsh-sortedmulti' | 'wsh-sortedmulti' | 'tr-sortedmulti_a' | 'tr-musig' | 'custom'</span>
+    threshold: <span class="code-string">2</span>,
+    totalCosigners: <span class="code-string">3</span>
+});
+
+<span class="code-comment">// Option B: Custom Miniscript / Pre-built Output Descriptor</span>
+widget.<span class="code-attr">loadDescriptor</span>(<span class="code-string">"wsh(sortedmulti(2,[fp1/48h/1h/0h/2h]tpub.../&lt;0;1&gt;/*,[fp2/48h/1h/0h/2h]tpub.../&lt;0;1&gt;/*))#checksum"</span>);
+                </div>
             </div>
 
             <div class="card doc-section">
@@ -262,8 +281,8 @@ widget.<span class="code-attr">addEventListener</span>(<span class="code-string"
                 <div class="code-block">
 <span class="code-tag">export interface</span> RoleGeneratedPayload <span class="code-tag">extends</span> BaseEventContext {
   constraints: {
-    canUploadSignature: <span class="code-tag">boolean</span>;
-    canExportPsbt: <span class="code-tag">boolean</span>;
+    canContribute: <span class="code-tag">boolean</span>;
+    canExportPayload: <span class="code-tag">boolean</span>;
     canExportAudit: <span class="code-tag">boolean</span>;
     canViewDetails: <span class="code-tag">boolean</span>;
     canViewSigners: <span class="code-tag">boolean</span>;
@@ -277,6 +296,7 @@ widget.<span class="code-attr">addEventListener</span>(<span class="code-string"
 <span class="code-tag">export interface</span> RoomCreatedPayload <span class="code-tag">extends</span> BaseEventContext {
   roomId: <span class="code-tag">string</span>;
   network: <span class="code-string">'bitcoin'</span> | <span class="code-string">'testnet'</span> | <span class="code-string">'signet'</span>;
+  roomType: <span class="code-string">'psbt'</span> | <span class="code-string">'descriptor'</span>;
 }
                 </div>
 
@@ -444,14 +464,14 @@ widget.<span class="code-attr">addEventListener</span>(<span class="code-string"
                 <p class="mt-4 mb-2"><strong style="color: var(--accent);">dataCopied</strong>: Fired when a user copies sensitive configuration data to their clipboard.</p>
                 <div class="code-block">
 <span class="code-tag">export interface</span> DataCopiedPayload <span class="code-tag">extends</span> BaseEventContext {
-  dataType: <span class="code-string">'room-id'</span> | <span class="code-string">'session-id'</span> | <span class="code-string">'decryption-key'</span> | <span class="code-string">'admin-token'</span> | <span class="code-string">'share-link'</span> | <span class="code-string">'share-link-full'</span> | <span class="code-string">'final-hex'</span>;
+  dataType: <span class="code-string">'room-id'</span> | <span class="code-string">'session-id'</span> | <span class="code-string">'decryption-key'</span> | <span class="code-string">'admin-token'</span> | <span class="code-string">'share-link'</span> | <span class="code-string">'share-link-full'</span> | <span class="code-string">'final-hex'</span> | <span class="code-string">'tx-id'</span> | <span class="code-string">'canonical-descriptor'</span> | <span class="code-string">'key-xpub'</span>;
 }
                 </div>
 
                 <p class="mt-4 mb-2"><strong style="color: var(--accent);">downloadTriggered</strong>: Fired when the user exports files or data from the room.</p>
                 <div class="code-block">
 <span class="code-tag">export interface</span> DownloadTriggeredPayload <span class="code-tag">extends</span> BaseEventContext {
-  fileType: <span class="code-string">'audit-log'</span> | <span class="code-string">'csv'</span> | <span class="code-string">'unsigned-psbt'</span> | <span class="code-string">'qr-code-image'</span>;
+  fileType: <span class="code-string">'audit-log'</span> | <span class="code-string">'csv'</span> | <span class="code-string">'unsigned-psbt'</span> | <span class="code-string">'qr-code-image'</span> | <span class="code-string">'descriptor'</span>;
 }
                 </div>
 
@@ -472,10 +492,84 @@ widget.<span class="code-attr">addEventListener</span>(<span class="code-string"
 }
                 </div>
 
+                <h4 style="border-bottom: 1px solid #1e293b; padding-bottom: 0.5rem;">Descriptor Room Ceremony Events</h4>
+
+                <p class="mt-4 mb-2"><strong style="color: var(--accent);">keyOriginImported</strong>: Fired locally when a participant imports a hardware key origin via QR scan or file upload.</p>
+                <div class="code-block">
+<span class="code-tag">export interface</span> KeyOriginImportedPayload <span class="code-tag">extends</span> BaseEventContext {
+  method: <span class="code-string">'scan'</span> | <span class="code-string">'upload'</span>;
+  mode: <span class="code-string">'key-origin'</span> | <span class="code-string">'attestation'</span>;
+  fingerprint: <span class="code-tag">string</span>;
+}
+                </div>
+
+                <p class="mt-4 mb-2"><strong style="color: var(--accent);">keyOriginReceived</strong>: Fired when any cosigner submits an extended public key origin over the network.</p>
+                <div class="code-block">
+<span class="code-tag">export interface</span> KeyOriginReceivedPayload <span class="code-tag">extends</span> BaseEventContext {
+  fingerprint: <span class="code-tag">string</span>;
+  derivationPath: <span class="code-tag">string</span>;
+  xpub: <span class="code-tag">string</span>;
+  signerLabel?: <span class="code-tag">string</span>;
+  signerSessionId?: <span class="code-tag">string</span>;
+  signerName?: <span class="code-tag">string</span>;
+  keyOriginsCount: <span class="code-tag">number</span>;
+  expectedCosigners: <span class="code-tag">number</span>;
+}
+                </div>
+
+                <p class="mt-4 mb-2"><strong style="color: var(--accent);">descriptorPublished</strong>: Fired when the Coordinator publishes the canonical BIP-380 output descriptor for attestation.</p>
+                <div class="code-block">
+<span class="code-tag">export interface</span> DescriptorPublishedPayload <span class="code-tag">extends</span> BaseEventContext {
+  descriptor: <span class="code-tag">string</span>;
+  canonicalDescriptor: <span class="code-tag">string</span>;
+  checksum: <span class="code-tag">string</span>;
+  scriptType: <span class="code-tag">string</span>;
+  threshold: <span class="code-tag">number</span>;
+  totalCosigners: <span class="code-tag">number</span>;
+  keyOriginsCount: <span class="code-tag">number</span>;
+}
+                </div>
+
+                <p class="mt-4 mb-2"><strong style="color: var(--accent);">descriptorAttested</strong>: Fired when a cosigner cryptographically attests to the published canonical descriptor checksum.</p>
+                <div class="code-block">
+<span class="code-tag">export interface</span> DescriptorAttestedPayload <span class="code-tag">extends</span> BaseEventContext {
+  fingerprint: <span class="code-tag">string</span>;
+  canonicalChecksum: <span class="code-tag">string</span>;
+  signerLabel?: <span class="code-tag">string</span>;
+  signerSessionId?: <span class="code-tag">string</span>;
+  signerName?: <span class="code-tag">string</span>;
+  attestationsCount: <span class="code-tag">number</span>;
+  expectedCosigners: <span class="code-tag">number</span>;
+}
+                </div>
+
+                <p class="mt-4 mb-2"><strong style="color: var(--accent);">descriptorVerified</strong>: Fired for the Coordinator once every cosigner has attested to the canonical descriptor, bundling the verified descriptor and forensic audit artifacts.</p>
+                <div class="code-block">
+<span class="code-tag">export interface</span> DescriptorVerifiedPayload <span class="code-tag">extends</span> BaseEventContext {
+  descriptor: <span class="code-tag">string</span>;        <span class="code-comment">// Canonical BIP-380 output descriptor with checksum</span>
+  checksum: <span class="code-tag">string</span>;          <span class="code-comment">// 8-character BIP-380 checksum</span>
+  policy: DescriptorPolicy | <span class="code-tag">null</span>;
+  keyOrigins: KeyOriginRecord[];
+  attestations: Record&lt;<span class="code-tag">string</span>, DescriptorAttestationRecord&gt;;
+  auditPdfUri: <span class="code-tag">string</span> | <span class="code-tag">null</span>; <span class="code-comment">// Base64 Data URI of the generated PDF</span>
+  auditLogCsv: <span class="code-tag">string</span>;       <span class="code-comment">// Formatted CSV string of timeline events</span>
+  descriptorCsv: <span class="code-tag">string</span>;     <span class="code-comment">// Formatted CSV string of wallet setup metadata</span>
+  roomState: RoomState;      <span class="code-comment">// Complete sanitized room state</span>
+}
+                </div>
+
+                <p class="mt-4 mb-2"><strong style="color: var(--accent);">descriptorViewChanged</strong>: Fired when the user switches between the Key Origins and Policy &amp; Checksum tabs in a Descriptor Room.</p>
+                <div class="code-block">
+<span class="code-tag">export interface</span> DescriptorViewChangedPayload <span class="code-tag">extends</span> BaseEventContext {
+  view: <span class="code-string">'keys'</span> | <span class="code-string">'raw'</span>;
+}
+                </div>
+
                 <h4 style="border-bottom: 1px solid #1e293b; padding-bottom: 0.5rem;">Base Interfaces</h4>
                 <div class="code-block">
 <span class="code-tag">export interface</span> BaseEventContext {
   roomId: <span class="code-tag">string</span> | <span class="code-tag">null</span>;
+  roomType: <span class="code-string">'psbt'</span> | <span class="code-string">'descriptor'</span> | <span class="code-tag">null</span>;
   sessionId: <span class="code-tag">string</span> | <span class="code-tag">null</span>;
   role: <span class="code-string">'coordinator'</span> | <span class="code-string">'guest'</span> | <span class="code-string">'unknown'</span>;
   network: <span class="code-string">'bitcoin'</span> | <span class="code-string">'testnet'</span> | <span class="code-string">'signet'</span> | <span class="code-tag">null</span>;
@@ -490,27 +584,53 @@ widget.<span class="code-attr">addEventListener</span>(<span class="code-string"
   user: <span class="code-tag">string</span>;
 }
 
+<span class="code-tag">export interface</span> DescriptorPolicy {
+  scriptType: <span class="code-string">'sh-sortedmulti'</span> | <span class="code-string">'sh-wsh-sortedmulti'</span> | <span class="code-string">'wsh-sortedmulti'</span> | <span class="code-string">'tr-sortedmulti_a'</span> | <span class="code-string">'tr-musig'</span> | <span class="code-string">'custom'</span>;
+  threshold: <span class="code-tag">number</span>;
+  totalCosigners: <span class="code-tag">number</span>;
+}
+
+<span class="code-tag">export interface</span> KeyOriginRecord {
+  fingerprint: <span class="code-tag">string</span>;
+  derivationPath: <span class="code-tag">string</span>;
+  xpub: <span class="code-tag">string</span>;
+  label?: <span class="code-tag">string</span>;
+}
+
+<span class="code-tag">export interface</span> DescriptorAttestationRecord {
+  fingerprint: <span class="code-tag">string</span>;
+  canonicalChecksum: <span class="code-tag">string</span>;
+  verifiedAt: <span class="code-tag">number</span>;
+  note?: <span class="code-tag">string</span>;
+}
+
 <span class="code-tag">export interface</span> RoomState {
   protocolVersion: <span class="code-tag">string</span>;
   roomId: <span class="code-tag">string</span>;
+  roomType?: <span class="code-string">'psbt'</span> | <span class="code-string">'descriptor'</span>;
   roomName: <span class="code-tag">string</span>;
   network: <span class="code-string">'bitcoin'</span> | <span class="code-string">'testnet'</span> | <span class="code-string">'signet'</span>;
-  psbt: <span class="code-tag">string</span>; 
-  signatures: <span class="code-tag">string</span>[]; 
+  psbt: <span class="code-tag">string</span>;
+  signatures: <span class="code-tag">string</span>[];
   finalTxHex?: <span class="code-tag">string</span>;
   finalTxId?: <span class="code-tag">string</span>;
+  descriptor?: <span class="code-tag">string</span> | <span class="code-tag">null</span>;
+  canonicalDescriptor?: <span class="code-tag">string</span> | <span class="code-tag">null</span>;
+  descriptorPolicy?: DescriptorPolicy | <span class="code-tag">null</span>;
+  keyOrigins?: Record&lt;<span class="code-tag">string</span>, KeyOriginRecord&gt;;
+  attestations?: Record&lt;<span class="code-tag">string</span>, DescriptorAttestationRecord&gt;;
   connectedCount: <span class="code-tag">number</span>;
   createdAt: <span class="code-tag">number</span>;
   expiresAt: <span class="code-tag">number</span>;
   isLocked: <span class="code-tag">boolean</span>;
   auditLog: AuditEntry[];
-  signerLabels: Record&lt;<span class="code-tag">string</span>, <span class="code-tag">string</span>&gt;; 
-  addressLabels: Record&lt;<span class="code-tag">string</span>, <span class="code-tag">string</span>&gt;; 
+  signerLabels: Record&lt;<span class="code-tag">string</span>, <span class="code-tag">string</span>&gt;;
+  addressLabels: Record&lt;<span class="code-tag">string</span>, <span class="code-tag">string</span>&gt;;
   whitelist: <span class="code-tag">string</span>[];
-  participants?: Record&lt;<span class="code-tag">string</span>, { 
-    id: <span class="code-tag">string</span>; 
-    role: <span class="code-tag">string</span>; 
-    encryptedDisplayName?: <span class="code-tag">string</span>; 
+  participants?: Record&lt;<span class="code-tag">string</span>, {
+    id: <span class="code-tag">string</span>;
+    role: <span class="code-tag">string</span>;
+    encryptedDisplayName?: <span class="code-tag">string</span>;
     displayName?: <span class="code-tag">string</span>;
   }&gt;;
 }
@@ -523,7 +643,7 @@ widget.<span class="code-attr">addEventListener</span>(<span class="code-string"
                 <div class="code-block">
 widget.<span class="code-attr">addEventListener</span>(<span class="code-string">'signingError'</span>, (e) => {
     console.<span class="code-attr">error</span>(<span class="code-string">"Room Failed:"</span>, e.detail.message);
-    <span class="code-comment">// e.detail.code === 'PSBT_INVALID'</span>
+    <span class="code-comment">// e.detail.code === 'PSBT_INVALID' | 'DESCRIPTOR_INVALID' | 'MISSING_RELAY_ENDPOINT'</span>
 });
                 </div>
             </div>

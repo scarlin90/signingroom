@@ -65,6 +65,8 @@ export interface BaseEventContext {
   network: 'mainnet' | 'testnet' | 'signet' | null;
   /** High-precision Unix timestamp recorded at the exact moment the event payload was constructed. */
   timestamp: number;
+  /** The room type. */
+  roomType: 'psbt' | 'descriptor' | null
 }
 
 /**

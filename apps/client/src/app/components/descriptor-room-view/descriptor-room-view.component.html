@@ -394,7 +394,7 @@
         <div class="w-full flex bg-brand-bg p-1 rounded-lg border border-brand-card-border mb-4">
           <button id="btn-tab-key-origins"
                   type="button"
-                  (click)="detailsTab.set('keys')"
+                  (click)="setDetailsTab('keys')"
                   class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer"
                   [class.bg-brand-accent]="detailsTab() === 'keys'"
                   [class.text-brand-bg]="detailsTab() === 'keys'"
@@ -404,7 +404,7 @@
           </button>
           <button id="btn-tab-raw-descriptor"
                   type="button"
-                  (click)="detailsTab.set('raw')"
+                  (click)="setDetailsTab('raw')"
                   class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer"
                   [class.bg-brand-accent]="detailsTab() === 'raw'"
                   [class.text-brand-bg]="detailsTab() === 'raw'"

@@ -141,6 +141,7 @@ export class RoomComponent implements OnInit, OnDestroy {
   @ViewChild(DescriptorRoomViewComponent)
   private descriptorRoomView?: DescriptorRoomViewComponent;
   public descriptorQrTarget = signal<'external-json' | 'multipath'>('external-json');
+  private lastEmittedVerifiedChecksum: string | null = null;
 
   readonly Math = Math;
 
@@ -507,6 +508,117 @@ export class RoomComponent implements OnInit, OnDestroy {
       }
 
       this.previousCeremonyPhase = phase;
+    });
+
+    // --- DESCRIPTOR KEY ORIGIN TRACKER ---
+    this.socket.networkKeyOriginReceived$.subscribe((data) => {
+      const sessions = this.socket.activeSessions();
+      const uploaderSession = sessions.find((s) => s.id === data.sessionId);
+      const label =
+        this.socket.roomState()?.signerLabels?.[data.fingerprint] || data.record?.label;
+      const expectedCosigners =
+        this.socket.descriptorPolicy()?.totalCosigners || this.socket.keyOrigins().length;
+
+      this.dispatcher.emitKeyOriginReceived({
+        fingerprint: data.fingerprint,
+        derivationPath: data.record.derivationPath,
+        xpub: data.record.xpub,
+        signerLabel: label,
+        signerSessionId: data.sessionId,
+        signerName: uploaderSession?.displayName,
+        keyOriginsCount: this.socket.keyOrigins().length,
+        expectedCosigners,
+      });
+    });
+
+    // --- DESCRIPTOR PUBLISHED TRACKER ---
+    this.socket.sdk.onEvent('DESCRIPTOR_PUBLISHED_DECRYPTED').subscribe(() => {
+      const state = this.socket.roomState();
+      const canonical = state?.canonicalDescriptor || state?.descriptor;
+      if (!canonical) return;
+
+      const policy = this.socket.descriptorPolicy();
+      const checksum = DescriptorUtils.getChecksum(canonical);
+
+      if (this.lastEmittedVerifiedChecksum !== checksum) {
+        this.lastEmittedVerifiedChecksum = null;
+      }
+
+      this.dispatcher.emitDescriptorPublished({
+        descriptor: state?.descriptor || canonical,
+        canonicalDescriptor: canonical,
+        checksum,
+        scriptType: policy?.scriptType || 'custom',
+        threshold: policy?.threshold || 0,
+        totalCosigners: policy?.totalCosigners || this.socket.keyOrigins().length,
+        keyOriginsCount: this.socket.keyOrigins().length,
+      });
+    });
+
+    // --- DESCRIPTOR ATTESTATION TRACKER ---
+    this.socket.networkDescriptorAttested$.subscribe((data) => {
+      const sessions = this.socket.activeSessions();
+      const attestorSession = sessions.find((s) => s.id === data.sessionId);
+      const label = this.socket.roomState()?.signerLabels?.[data.fingerprint];
+      const expectedCosigners =
+        this.socket.descriptorPolicy()?.totalCosigners || this.socket.keyOrigins().length;
+
+      this.dispatcher.emitDescriptorAttested({
+        fingerprint: data.fingerprint,
+        canonicalChecksum: data.canonicalChecksum,
+        signerLabel: label,
+        signerSessionId: data.sessionId,
+        signerName: attestorSession?.displayName,
+        attestationsCount: Object.keys(this.socket.attestations()).length,
+        expectedCosigners,
+      });
+    });
+
+    // --- DESCRIPTOR VERIFIED COMPLETION WEBHOOK ---
+    effect(() => {
+      if (!this.socket.isDescriptorRoom()) return;
+
+      const state = this.socket.roomState();
+      const progress = this.socket.descriptorProgress();
+      const canonical = state?.canonicalDescriptor || state?.descriptor;
+
+      if (
+        !canonical ||
+        !progress.allAttested ||
+        !this.isEmbedded ||
+        !this.socket.isCoordinator()
+      ) {
+        return;
+      }
+
+      const checksum = DescriptorUtils.getChecksum(canonical);
+      if (this.lastEmittedVerifiedChecksum === checksum) return;
+      this.lastEmittedVerifiedChecksum = checksum;
+
+      void (async () => {
+        try {
+          const sanitizedState = { ...state } as any;
+          delete sanitizedState.expectedPass;
+
+          const pdfData = await this.getPdfDocument();
+          const pdfBase64 = pdfData ? pdfData.doc.output('datauristring') : null;
+
+          this.dispatcher.emitDescriptorVerified({
+            descriptor: canonical,
+            checksum,
+            policy: this.socket.descriptorPolicy(),
+            keyOrigins: this.socket.keyOrigins(),
+            attestations: this.socket.attestations(),
+            roomState: sanitizedState,
+            auditLogCsv: this.socket.getAuditLogCsv(),
+            descriptorCsv: this.socket.getSettlementCsvData(),
+            auditPdfUri: pdfBase64,
+          });
+        } catch (e) {
+          console.error('Failed to emit descriptorVerified webhook', e);
+          this.lastEmittedVerifiedChecksum = null;
+        }
+      })();
     });
   }
 
@@ -1761,7 +1873,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       const text = this.urService.processTextFragment(decodedText);
       if (text) {
         this.stopScanner();
-        void this.descriptorRoomView?.handleImportedKeyData(text);
+        void this.descriptorRoomView?.handleImportedKeyData(text, 'scan');
       }
       return;
     }

@@ -3,12 +3,14 @@ export interface BaseEventContext {
   sessionId: string | null;
   role: 'coordinator' | 'guest' | 'unknown';
   network: 'bitcoin' | 'testnet' | 'signet' | null;
+  roomType: 'psbt' | 'descriptor' | null;
   timestamp: number;
 }
 
 export interface RoomCreatedPayload {
   roomId: string;
   network: string;
+  roomType: 'psbt' | 'descriptor';
 }
 
 export type PrivacySection =
@@ -40,11 +42,14 @@ export interface DataCopiedPayload {
     | 'admin-token'
     | 'share-link'
     | 'share-link-full'
-    | 'final-hex';
+    | 'final-hex'
+    | 'tx-id'
+    | 'canonical-descriptor'
+    | 'key-xpub';
 }
 
 export interface DownloadTriggeredPayload {
-  fileType: 'audit-log' | 'csv' | 'unsigned-psbt' | 'qr-code-image';
+  fileType: 'audit-log' | 'csv' | 'unsigned-psbt' | 'descriptor' | 'qr-code-image';
 }
 
 export interface RoomStateChangedPayload {
@@ -132,4 +137,59 @@ export interface NoncesAggregatedPayload {
   phase: 'GATHERING_SIGNATURES' | 'READY_TO_BROADCAST';
   noncesReceived: number;
   threshold: number;
+}
+
+// --- DESCRIPTOR ROOM PAYLOADS ---
+
+export interface KeyOriginImportedPayload {
+  method: 'scan' | 'upload';
+  mode: 'key-origin' | 'attestation';
+  fingerprint: string;
+}
+
+export interface KeyOriginReceivedPayload {
+  fingerprint: string;
+  derivationPath: string;
+  xpub: string;
+  signerLabel?: string;
+  signerSessionId?: string;
+  signerName?: string;
+  keyOriginsCount: number;
+  expectedCosigners: number;
+}
+
+export interface DescriptorPublishedPayload {
+  descriptor: string;
+  canonicalDescriptor: string;
+  checksum: string;
+  scriptType: string;
+  threshold: number;
+  totalCosigners: number;
+  keyOriginsCount: number;
+}
+
+export interface DescriptorAttestedPayload {
+  fingerprint: string;
+  canonicalChecksum: string;
+  signerLabel?: string;
+  signerSessionId?: string;
+  signerName?: string;
+  attestationsCount: number;
+  expectedCosigners: number;
+}
+
+export interface DescriptorVerifiedPayload {
+  descriptor: string;
+  checksum: string;
+  policy: any;
+  keyOrigins: any[];
+  attestations: Record<string, any>;
+  roomState: any;
+  auditLogCsv: string;
+  descriptorCsv: string;
+  auditPdfUri: string | null;
+}
+
+export interface DescriptorViewChangedPayload {
+  view: 'keys' | 'raw';
 }

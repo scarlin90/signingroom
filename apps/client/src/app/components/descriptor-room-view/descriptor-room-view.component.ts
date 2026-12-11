@@ -27,6 +27,7 @@ import {
 import { DescriptorScriptType, DescriptorUtils, KeyOriginRecord } from '@signing-room/sdk';
 import { SocketService } from '../../services/socket/socket.service';
 import { ConfigService } from '../../services/config/config.service';
+import { WidgetDispatcherService } from '../../services/widget-dispatcher/widget-dispatcher.service';
 import { SignerCardItem, SignersPanelComponent } from '../signers-panel/signers-panel.component';
 
 @Component({
@@ -57,6 +58,7 @@ import { SignerCardItem, SignersPanelComponent } from '../signers-panel/signers-
 })
 export class DescriptorRoomViewComponent {
   public readonly configService = inject(ConfigService);
+  private readonly dispatcher = inject(WidgetDispatcherService);
 
   @Input() isEmbedded = false;
   @Input() isExpired = false;
@@ -367,6 +369,7 @@ export class DescriptorRoomViewComponent {
     if (!desc) return;
     navigator.clipboard.writeText(desc);
     this.copiedDescriptor.set(true);
+    this.dispatcher.emitDataCopied('canonical-descriptor');
     setTimeout(() => this.copiedDescriptor.set(false), 2000);
   }
 
@@ -375,6 +378,7 @@ export class DescriptorRoomViewComponent {
     const desc = this.activeDescriptor();
     if (!desc) return;
     const checksum = this.activeChecksum() || 'descriptor';
+    this.dispatcher.emitDownloadTriggered('descriptor');
     const blob = new Blob([desc], { type: 'text/plain' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -388,6 +392,7 @@ export class DescriptorRoomViewComponent {
     const expr = DescriptorUtils.formatKeyExpression(k, false).replace(/\/0\/\*$/, '');
     navigator.clipboard.writeText(expr);
     this.copiedXpub.set(k.fingerprint);
+    this.dispatcher.emitDataCopied('key-xpub');
     setTimeout(() => {
       if (this.copiedXpub() === k.fingerprint) {
         this.copiedXpub.set(null);
@@ -402,14 +407,14 @@ export class DescriptorRoomViewComponent {
     try {
       const content = (await file.text()).trim();
       event.target.value = '';
-      await this.handleImportedKeyData(content);
+      await this.handleImportedKeyData(content, 'upload');
     } catch (e) {
       console.error(e);
       this.openAlert.emit({ title: 'Read Error', message: 'Failed to read keystore export file.' });
     }
   }
 
-  async handleImportedKeyData(rawText: string) {
+  async handleImportedKeyData(rawText: string, method: 'scan' | 'upload' = 'upload') {
     const parsed = await DescriptorUtils.parseKeyExport(rawText, this.policy()?.scriptType);
     if (!parsed) {
       this.openAlert.emit({
@@ -421,13 +426,13 @@ export class DescriptorRoomViewComponent {
     }
 
     if (this.isCustomMode()) {
-      await this.attestParsedKeyOrigin(parsed);
+      await this.attestParsedKeyOrigin(parsed, method);
     } else {
-      await this.submitParsedKeyOrigin(parsed);
+      await this.submitParsedKeyOrigin(parsed, method);
     }
   }
 
-  private async submitParsedKeyOrigin(parsed: KeyOriginRecord) {
+  private async submitParsedKeyOrigin(parsed: KeyOriginRecord, method: 'scan' | 'upload') {
     const roomNetwork = this.socket.roomState()?.network || 'bitcoin';
     const isTestnetKey = /^[tuvUV]pub/.test(parsed.xpub);
     const isMainnetKey = /^[xyzYZ]pub/.test(parsed.xpub);
@@ -469,6 +474,7 @@ export class DescriptorRoomViewComponent {
     this.isSubmittingKey.set(true);
     try {
       await this.socket.uploadKeyOrigin(parsed);
+      this.dispatcher.emitKeyOriginImported(method, 'key-origin', fp);
 
       const updated = Array.from(new Set([...this.myFingerprints(), fp]));
       this.myFingerprints.set(updated);
@@ -477,7 +483,6 @@ export class DescriptorRoomViewComponent {
       if (roomId && typeof sessionStorage !== 'undefined') {
         sessionStorage.setItem(`my_fps_${roomId}`, JSON.stringify(updated));
       }
-
     } catch (e) {
       console.error(e);
       this.openAlert.emit({ title: 'Upload Failed', message: 'Could not upload key origin.' });
@@ -486,7 +491,7 @@ export class DescriptorRoomViewComponent {
     }
   }
 
-  private async attestParsedKeyOrigin(parsed: KeyOriginRecord) {
+  private async attestParsedKeyOrigin(parsed: KeyOriginRecord, method: 'scan' | 'upload') {
     const desc = this.activeDescriptor();
     if (!desc) return;
 
@@ -515,11 +520,17 @@ export class DescriptorRoomViewComponent {
         this.activeChecksum() || undefined,
         'Verified own key origin against custom descriptor',
       );
+      this.dispatcher.emitKeyOriginImported(method, 'attestation', fp);
     } catch (e) {
       console.error(e);
       this.openAlert.emit({ title: 'Attestation Failed', message: 'Could not submit attestation.' });
     } finally {
       this.isAttesting.set(false);
     }
+  }
+
+  setDetailsTab(tab: 'keys' | 'raw') {
+    this.detailsTab.set(tab);
+    this.dispatcher.emitDescriptorViewChanged(tab);
   }
 }
