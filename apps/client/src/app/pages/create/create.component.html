@@ -286,7 +286,7 @@
                     [class.bg-brand-bg]="selectedNetwork() !== net"
                     [class.border-brand-card-border]="selectedNetwork() !== net"
                     [class.text-brand-text-muted]="selectedNetwork() !== net">
-              {{ formatNetworkLabel(net) }}
+              {{ net }}
             </button>
           }
         </div>
@@ -494,8 +494,8 @@
           <div>
             <div class="text-rose-200 text-xs font-bold mb-1">Network Mismatch</div>
             <p class="text-rose-400 text-[10px]">
-              Selected: <strong>{{ formatNetworkLabel(selectedNetwork()) }}</strong>.
-              PSBT: <strong>{{ formatNetworkLabel(psbtAnalysis()?.detectedNetwork) }}</strong>.
+              Selected: <strong>{{ selectedNetwork() | titlecase }}</strong>.
+              PSBT: <strong>{{ psbtAnalysis()?.detectedNetwork | titlecase }}</strong>.
             </p>
           </div>
         </div>
@@ -552,7 +552,7 @@
                     [class.bg-brand-bg]="selectedNetwork() !== net"
                     [class.border-brand-card-border]="selectedNetwork() !== net"
                     [class.text-brand-text-muted]="selectedNetwork() !== net">
-              {{ formatNetworkLabel(net) }}
+              {{ net }}
             </button>
           }
         </div>
@@ -685,8 +685,12 @@
           <div>
             <div class="text-rose-200 text-xs font-bold mb-1">Network Mismatch</div>
             <p class="text-rose-400 text-[10px]">
-              Selected: <strong>{{ formatNetworkLabel(selectedNetwork()) }}</strong>.
-              Descriptor keys are for <strong>{{ detectedDescriptorNetwork() === 'bitcoin' ? 'Mainnet' : 'Testnet / Signet' }}</strong>.
+              @if (detectedDescriptorNetwork() === 'mixed') {
+                Descriptor mixes <strong>Bitcoin</strong> and <strong>Testnet / Signet</strong> extended keys.
+              } @else {
+                Selected: <strong>{{ selectedNetwork() | titlecase }}</strong>.
+                Descriptor keys are for <strong>{{ detectedDescriptorNetwork() === 'bitcoin' ? 'Bitcoin' : 'Testnet / Signet' }}</strong>.
+              }
             </p>
           </div>
         </div>

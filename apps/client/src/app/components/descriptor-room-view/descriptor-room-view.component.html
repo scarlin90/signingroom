@@ -578,12 +578,10 @@
       [isCoordinator]="socket.isCoordinator()"
       [isBlurred]="hideSigners"
       [canViewSigners]="socket.currentConstraints()?.canViewSigners !== false"
-      [canClaimCoordinator]="!socket.isCoordinator() && !socket.descriptorProgress().allAttested"
       (togglePrivacy)="toggleSignersPrivacy.emit()"
       (editLabel)="onEditSignerLabel($event)"
       (nudge)="onNudgeSigner($event)"
-      (nudgeEmptySlot)="onNudgeEmptySlot($event)"
-      (claimCoordinator)="claimCoordinator.emit($event)">
+      (nudgeEmptySlot)="onNudgeEmptySlot($event)">
 
       <div panel-footer class="space-y-3">
         @if (socket.descriptorProgress().allAttested) {

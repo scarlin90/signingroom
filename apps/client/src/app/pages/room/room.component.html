@@ -179,7 +179,8 @@
             <div class="w-full bg-blue-500/10 border border-blue-500/20 rounded-lg p-3 flex items-start gap-3">
                 <svg lucideAlertTriangle class="w-5 h-5 text-blue-400 shrink-0 mt-0.5"></svg>
                 <p class="text-xs text-blue-200 leading-relaxed">
-                    <strong>Confidential Data:</strong> This spreadsheet contains unencrypted settlement data and participant metadata.
+                    <strong>Confidential Data:</strong> This spreadsheet contains unencrypted
+                    {{ socket.isDescriptorRoom() ? 'wallet descriptor' : 'settlement' }} data and participant metadata.
                 </p>
             </div>
             <p class="text-xs text-brand-text-muted leading-relaxed">
@@ -948,6 +949,76 @@
 </div>
 }
 
+@if (showClaimModal()) {
+<div id="modal-claim-admin" class="fixed inset-0 z-[100] flex items-center justify-center bg-brand-bg/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+    <div class="bg-brand-card border border-brand-card-border rounded-2xl shadow-2xl max-w-md w-full overflow-hidden relative">
+        <div class="p-4 border-b border-brand-card-border flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <svg lucideCrown class="w-5 h-5 text-purple-400"></svg>
+                <h3 class="font-bold text-brand-text">Claim Coordinator Role</h3>
+            </div>
+            <button id="btn-modal-close" (click)="closeClaimModal()" class="text-brand-text-muted hover:text-brand-text transition cursor-pointer">
+                <svg lucideX class="w-5 h-5"></svg>
+            </button>
+        </div>
+        <div class="p-6 flex flex-col gap-4">
+            <div class="w-full bg-purple-500/10 border border-purple-500/20 rounded-lg p-3 flex items-start gap-3">
+                <svg lucideFileKey class="w-5 h-5 text-purple-400 shrink-0 mt-0.5"></svg>
+                <p class="text-xs text-purple-200 leading-relaxed">
+                    <strong>Coordinator Recovery:</strong> Enter the room&apos;s Admin Token to upgrade this session to Coordinator privileges.
+                </p>
+            </div>
+
+            <div>
+                <label for="input-claim-admin-token" class="block text-xs font-bold text-brand-text-muted uppercase tracking-wider mb-2">
+                    Admin Token
+                </label>
+                <div class="relative">
+                    <input id="input-claim-admin-token"
+                           [type]="showClaimSecret() ? 'text' : 'password'"
+                           [(ngModel)]="claimPassword"
+                           (keyup.enter)="claimRole()"
+                           placeholder="Paste Admin Token..."
+                           autocomplete="off"
+                           data-1p-ignore="true"
+                           data-lpignore="true"
+                           data-bwignore="true"
+                           autofocus
+                           class="w-full bg-brand-bg border border-brand-card-border rounded-xl py-3 pl-3.5 pr-10 text-brand-text font-mono text-xs outline-none focus:border-purple-400 transition placeholder-brand-text-muted" />
+                    <button id="btn-toggle-claim-visibility"
+                            type="button"
+                            (click)="showClaimSecret.set(!showClaimSecret())"
+                            class="absolute right-3 top-1/2 -translate-y-1/2 text-brand-text-muted hover:text-brand-text transition cursor-pointer">
+                        @if (showClaimSecret()) {
+                            <svg lucideEyeOff class="w-4 h-4"></svg>
+                        } @else {
+                            <svg lucideEye class="w-4 h-4"></svg>
+                        }
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex gap-3 mt-2">
+                <button id="btn-cancel-claim-admin"
+                        type="button"
+                        (click)="closeClaimModal()"
+                        class="flex-1 py-2.5 rounded-lg border border-brand-card-border text-brand-text-muted hover:text-brand-text hover:bg-brand-card-border/50 transition font-bold text-xs cursor-pointer">
+                    Cancel
+                </button>
+                <button id="btn-submit-claim-coordinator"
+                        type="button"
+                        (click)="claimRole()"
+                        [disabled]="!claimPassword.trim()"
+                        class="flex-1 py-2.5 bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 text-xs font-bold rounded-lg border border-purple-500/30 transition flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                    <svg lucideCrown class="w-4 h-4"></svg>
+                    Claim Role
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+}
+
 @if (showFountainModal()) {
 <div id="modal-export-fountain" class="fixed inset-0 z-[100] flex items-center justify-center bg-brand-bg/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
     <div class="bg-brand-card border border-brand-card-border rounded-2xl shadow-2xl max-w-md w-full overflow-hidden relative">
@@ -1104,7 +1175,7 @@
                     <strong>Secure Scanner:</strong> {{ socket.isDescriptorRoom() ? 'Hold your signing device displaying a key-origin QR code (UR, BBQr, or static) up to the camera.' : 'Hold your signing device displaying a PSBT QR code up to the camera.' }}
                 </p>
                 <p class="text-[11px] text-brand-accent/90 font-medium bg-brand-accent/10 p-2 rounded border border-brand-accent/20">
-                    💡 <strong>Tip:</strong> Sometimes QR codes are too small for webcams to read off a harware device. You can use a mobile companion application to scan the hardware wallet, and then export the Signed PSBT to {{ configService.config().brandName }} through this reader.
+                 💡 <strong>Tip:</strong> Sometimes QR codes are too small for webcams to read off a hardware device. You can use a mobile companion application to scan the hardware wallet, and then export the {{ socket.isDescriptorRoom() ? 'key origin' : 'Signed PSBT' }} to {{ configService.config().brandName }} through this reader.
                 </p>
             </div>
         </div>
@@ -1499,6 +1570,18 @@
                             </button>
                         </div>
                     }
+                } @else if (!isExpired() && !socket.isClosed()) {
+                    <div class="hidden sm:block w-px h-6 bg-brand-card-border mx-1"></div>
+
+                    <div class="relative group">
+                        <button id="btn-action-claim-admin"
+                                (click)="openClaimModal()"
+                                class="px-3 py-2 text-purple-400 hover:bg-purple-950/30 hover:text-purple-300 rounded-lg transition text-xs font-bold flex items-center gap-2 border border-transparent hover:border-purple-500/20 cursor-pointer"
+                                title="Upgrade session using the room's Admin Token">
+                            <svg lucideCrown class="w-4 h-4"></svg>
+                            Claim Admin
+                        </button>
+                    </div>
                 }
 
             </div>
@@ -1694,7 +1777,6 @@
         (openNudgeModal)="nudgeSigner($event.fingerprint, $event.label)"
         (openAlert)="openAlert($event.title, $event.message)"
         (openConfirm)="openConfirm($event.title, $event.message, $event.action, $event.isDestructive)"
-        (claimCoordinator)="claimRole($event)"
         (openExportQr)="openFountainModal()"
         (openImportScanner)="startScanner()">
       </app-descriptor-room-view>
@@ -2490,11 +2572,9 @@
             [isCoordinator]="socket.isCoordinator()"
             [isBlurred]="blurStates().signers"
             [canViewSigners]="socket.currentConstraints()?.canViewSigners !== false"
-            [canClaimCoordinator]="!socket.isCoordinator() && !finalHex()"
             (togglePrivacy)="togglePrivacyBlur('signers')"
             (editLabel)="openLabelModal($event.fingerprint, $event.label)"
-            (nudge)="nudgeSigner($event.fingerprint, $event.label)"
-            (claimCoordinator)="claimRole($event)">
+            (nudge)="nudgeSigner($event.fingerprint, $event.label)">
 
             <!-- MuSig2 2-Step Progress Indicator -->
             <ng-container panel-header-extra>

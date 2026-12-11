@@ -225,7 +225,8 @@ export class RoomComponent implements OnInit, OnDestroy {
   });
 
   public showLabelModal = signal(false);
-  public showClaimInput = signal(false);
+  public showClaimModal = signal(false);
+  public showClaimSecret = signal(false);
 
   public showConfirmModal = signal(false);
   public confirmData = signal({
@@ -671,6 +672,19 @@ export class RoomComponent implements OnInit, OnDestroy {
     this.dispatcher.emitDownloadTriggered('unsigned-psbt');
   }
 
+  openClaimModal() {
+    this.claimPassword = '';
+    this.showClaimSecret.set(false);
+    this.showClaimModal.set(true);
+    this.dispatcher.emitModalView('Claim Coordinator Role');
+  }
+
+  closeClaimModal() {
+    this.showClaimModal.set(false);
+    this.showClaimSecret.set(false);
+    this.claimPassword = '';
+  }
+
   async claimRole(token?: string) {
     const raw = (token ?? this.claimPassword).trim();
     if (!raw) return;
@@ -684,8 +698,7 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     sessionStorage.setItem(`admin_token_${this.roomId()}`, encryptedToken);
 
-    this.showClaimInput.set(false);
-    this.claimPassword = '';
+    this.closeClaimModal();
   }
 
   closeRoom() {
@@ -1207,9 +1220,10 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     const link = document.createElement('a');
     link.setAttribute('href', url);
+    const prefix = this.socket.isDescriptorRoom() ? 'descriptor' : 'settlement';
     link.setAttribute(
       'download',
-      `settlement_${roomId}_${new Date().toISOString().slice(0, 10)}.csv`,
+      `${prefix}_${roomId}_${new Date().toISOString().slice(0, 10)}.csv`,
     );
 
     document.body.appendChild(link);
@@ -1627,16 +1641,18 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     this.dispatcher.emitFountainStateChanged(nextState, this.exportFormat());
 
+    const artifactLabel = this.socket.isDescriptorRoom() ? 'Descriptor' : 'PSBT';
+
     if (nextState) {
       this.socket.logAction(
         'Privacy Toggle',
-        `Revealed ${this.exportFormat().toUpperCase()} PSBT QR`,
+        `Revealed ${this.exportFormat().toUpperCase()} ${artifactLabel} QR`,
       );
       this.startFountainAnimation();
     } else {
       this.socket.logAction(
         'Privacy Toggle',
-        `Blurred ${this.exportFormat().toUpperCase()} PSBT QR`,
+        `Blurred ${this.exportFormat().toUpperCase()} ${artifactLabel} QR`,
       );
       this.stopFountainAnimation();
     }
@@ -1682,7 +1698,9 @@ export class RoomComponent implements OnInit, OnDestroy {
     this.isScanningSigned.set(true);
     this.urService.resetDecoder();
 
-    this.dispatcher.emitModalView('Import PSBT (Scanner)');
+    this.dispatcher.emitModalView(
+      this.socket.isDescriptorRoom() ? 'Import Key Origin (Scanner)' : 'Import PSBT (Scanner)',
+    );
 
     setTimeout(async () => {
       this.html5QrCode = new Html5Qrcode('signer-reader', {

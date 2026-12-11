@@ -737,10 +737,15 @@ export class SigningRoomClient {
 
   public getSettlementCsvData(): string {
     const state = this.getRoomState();
+    if (!state) return '';
+
+    if (state.roomType === 'descriptor') {
+      return RoomAuditor.getDescriptorCsvData(state);
+    }
+
     const tx = this.getTxDetails(state);
     const signers = this.getSignersStatus(state);
-
-    if (!state || !tx) return '';
+    if (!tx) return '';
 
     return RoomAuditor.getSettlementCsvData(state, tx, signers);
   }

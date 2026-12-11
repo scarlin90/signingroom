@@ -76,7 +76,6 @@ export class DescriptorRoomViewComponent {
     action: () => void;
     isDestructive?: boolean;
   }>();
-  @Output() claimCoordinator = new EventEmitter<string>();
   @Output() openExportQr = new EventEmitter<void>();
   @Output() openImportScanner = new EventEmitter<void>();
 

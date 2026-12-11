@@ -196,32 +196,4 @@
       </div>
     }
   </div>
-
-  <!-- Claim Coordinator Role (always accessible outside the blur) -->
-  @if (canClaimCoordinator) {
-    <div class="mt-4 text-center relative z-20">
-      @if (!showClaimInput()) {
-        <button id="btn-claim-coordinator"
-                type="button"
-                (click)="showClaimInput.set(true)"
-                class="text-xs text-brand-text-muted hover:text-brand-accent underline transition cursor-pointer">
-          Have the Admin Key? Claim Coordinator Role
-        </button>
-      } @else {
-        <div class="flex gap-2 justify-center mt-2 animate-fade-in-up">
-          <input type="password"
-                 [ngModel]="claimPassword()"
-                 (ngModelChange)="claimPassword.set($event)"
-                 (keyup.enter)="submitClaim()"
-                 placeholder="Paste Admin Key here..."
-                 class="bg-brand-bg border border-brand-card-border rounded px-2 py-1 text-xs text-brand-text focus:border-brand-accent outline-none w-48 font-mono" />
-          <button type="button"
-                  (click)="submitClaim()"
-                  class="px-3 py-1 bg-brand-accent/20 text-brand-accent text-xs rounded hover:bg-brand-accent/30 transition border border-brand-accent/20 cursor-pointer">
-            Claim
-          </button>
-        </div>
-      }
-    </div>
-  }
 </div>

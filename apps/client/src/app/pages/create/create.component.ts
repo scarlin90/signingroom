@@ -434,12 +434,7 @@ export class CreateComponent implements OnInit {
     );
   }
 
-  formatNetworkLabel(net: string | undefined): string {
-    if (!net || net === 'bitcoin') return 'Mainnet';
-    return net.charAt(0).toUpperCase() + net.slice(1);
-  }
-
-  public detectedDescriptorNetwork = computed<'bitcoin' | 'testnet' | null>(() => {
+  public detectedDescriptorNetwork = computed<'bitcoin' | 'testnet' | 'mixed' | null>(() => {
     const raw = this.customDescriptorInput().trim();
     if (!raw || !this.isCustomMode()) return null;
 
@@ -449,14 +444,16 @@ export class CreateComponent implements OnInit {
     const hasTestnetKey = keys.some((k) => /^[tuvUV]pub/.test(k.xpub));
     const hasMainnetKey = keys.some((k) => /^[xyzYZ]pub/.test(k.xpub));
 
-    if (hasTestnetKey && !hasMainnetKey) return 'testnet';
-    if (hasMainnetKey && !hasTestnetKey) return 'bitcoin';
+    if (hasTestnetKey && hasMainnetKey) return 'mixed';
+    if (hasTestnetKey) return 'testnet';
+    if (hasMainnetKey) return 'bitcoin';
     return null;
   });
 
   public isDescriptorNetworkMismatch = computed(() => {
     const detected = this.detectedDescriptorNetwork();
     if (!detected) return false;
+    if (detected === 'mixed') return true;
 
     return (
       (detected === 'bitcoin' && this.selectedNetwork() !== 'bitcoin') ||

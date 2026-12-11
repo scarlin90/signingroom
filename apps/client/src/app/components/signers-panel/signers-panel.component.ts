@@ -3,9 +3,8 @@
  * Licensed under the GNU Affero General Public License v3.0
  */
 
-import { Component, EventEmitter, Input, Output, signal } from '@angular/core';
+import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
 import {
   LucideUsers,
   LucideUser,
@@ -32,7 +31,6 @@ export interface SignerCardItem {
   standalone: true,
   imports: [
     CommonModule,
-    FormsModule,
     LucideUsers,
     LucideUser,
     LucideCheckCircle,
@@ -55,22 +53,9 @@ export class SignersPanelComponent {
   @Input() isCoordinator = false;
   @Input() isBlurred = false;
   @Input() canViewSigners = true;
-  @Input() canClaimCoordinator = false;
 
   @Output() togglePrivacy = new EventEmitter<void>();
   @Output() editLabel = new EventEmitter<SignerCardItem>();
   @Output() nudge = new EventEmitter<SignerCardItem>();
   @Output() nudgeEmptySlot = new EventEmitter<number>();
-  @Output() claimCoordinator = new EventEmitter<string>();
-
-  public showClaimInput = signal(false);
-  public claimPassword = signal('');
-
-  submitClaim() {
-    const clean = this.claimPassword().trim();
-    if (!clean) return;
-    this.claimCoordinator.emit(clean);
-    this.claimPassword.set('');
-    this.showClaimInput.set(false);
-  }
 }
