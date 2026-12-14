@@ -84,6 +84,11 @@ describe('WidgetDispatcherService', () => {
       vi.useFakeTimers();
       const mockTime = 1600000000000;
       vi.setSystemTime(mockTime);
+      socketSpy.roomState.mockReturnValue({
+        roomId: 'test-room',
+        network: 'testnet',
+        roomType: 'descriptor',
+      });
 
       service.emitRoomRenamed('Alpha');
 
@@ -96,6 +101,7 @@ describe('WidgetDispatcherService', () => {
             sessionId: 'session-123',
             role: 'coordinator',
             network: 'testnet',
+            roomType: 'descriptor',
             timestamp: mockTime,
             newName: 'Alpha',
           },
@@ -277,11 +283,112 @@ describe('WidgetDispatcherService', () => {
     });
 
     it('emitRoomCreated', () => {
-      service.emitRoomCreated('id-123', 'signet');
+      service.emitRoomCreated('id-123', 'signet', 'descriptor');
       expect(postMessageSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'roomCreated',
-          payload: expect.objectContaining({ roomId: 'id-123', network: 'signet' }),
+          payload: expect.objectContaining({
+            roomId: 'id-123',
+            network: 'signet',
+            roomType: 'descriptor',
+          }),
+        }),
+        TEST_ORIGIN,
+      );
+    });
+
+    it('emitKeyOriginImported', () => {
+      service.emitKeyOriginImported('upload', 'key-origin', 'aabbccdd');
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'SIGNING_ROOM_EVENT',
+          action: 'keyOriginImported',
+          payload: expect.objectContaining({
+            method: 'upload',
+            mode: 'key-origin',
+            fingerprint: 'aabbccdd',
+          }),
+        }),
+        TEST_ORIGIN,
+      );
+    });
+
+    it('emitKeyOriginReceived', () => {
+      const payload = {
+        fingerprint: 'aabbccdd',
+        derivationPath: "m/48'/1'/0'/2'",
+        xpub: 'tpub123456',
+        sessionId: 's-456',
+      };
+      service.emitKeyOriginReceived(payload as any);
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'SIGNING_ROOM_EVENT',
+          action: 'keyOriginReceived',
+          payload: expect.objectContaining(payload),
+        }),
+        TEST_ORIGIN,
+      );
+    });
+
+    it('emitDescriptorPublished', () => {
+      const payload = {
+        descriptor: 'wsh(sortedmulti(2,...))',
+        canonicalDescriptor: 'wsh(sortedmulti(2,...))#12345678',
+        checksum: '12345678',
+      };
+      service.emitDescriptorPublished(payload as any);
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'SIGNING_ROOM_EVENT',
+          action: 'descriptorPublished',
+          payload: expect.objectContaining(payload),
+        }),
+        TEST_ORIGIN,
+      );
+    });
+
+    it('emitDescriptorAttested', () => {
+      const payload = {
+        fingerprint: 'aabbccdd',
+        checksum: '12345678',
+        sessionId: 's-456',
+      };
+      service.emitDescriptorAttested(payload as any);
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'SIGNING_ROOM_EVENT',
+          action: 'descriptorAttested',
+          payload: expect.objectContaining(payload),
+        }),
+        TEST_ORIGIN,
+      );
+    });
+
+    it('emitDescriptorVerified', () => {
+      const payload = {
+        fingerprint: 'aabbccdd',
+        checksum: '12345678',
+        verified: true,
+      };
+      service.emitDescriptorVerified(payload as any);
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'SIGNING_ROOM_EVENT',
+          action: 'descriptorVerified',
+          payload: expect.objectContaining(payload),
+        }),
+        TEST_ORIGIN,
+      );
+    });
+
+    it('emitDescriptorViewChanged', () => {
+      service.emitDescriptorViewChanged('raw');
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'SIGNING_ROOM_EVENT',
+          action: 'descriptorViewChanged',
+          payload: expect.objectContaining({ view: 'raw' }),
         }),
         TEST_ORIGIN,
       );

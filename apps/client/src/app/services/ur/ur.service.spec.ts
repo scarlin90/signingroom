@@ -154,4 +154,101 @@ describe('UrService', () => {
       expect(() => service.generateBBQrFrames(massiveBase64, 1)).toThrow('PSBT too large for BBQr');
     });
   });
+
+  describe('BBQr Base32 & Zlib (processFragment)', () => {
+    it('should decode Base32 BBQr frames (encoding "2") to hex', () => {
+      // "hello" in ASCII -> "68656c6c6f" in hex; Base32 of "hello" is "NBSWY3DP"
+      const result = service.processFragment('B$2U0100NBSWY3DP');
+      expect(result).toBe('68656c6c6f');
+      expect(service.scanProgress()).toBe(0);
+    });
+  });
+
+  describe('generateBBQrTextFrames & generateUrTextFrames', () => {
+    it('should generate BBQr text frames for Unicode and JSON payloads', () => {
+      const textFrames = service.generateBBQrTextFrames('wsh(sortedmulti(2,...))', 'U', 12);
+      expect(textFrames.length).toBeGreaterThan(1);
+      expect(textFrames[0].startsWith('B$2U')).toBe(true);
+
+      const jsonFrames = service.generateBBQrTextFrames('{"xfp":"aabbccdd"}', 'J', 100);
+      expect(jsonFrames).toHaveLength(1);
+      expect(jsonFrames[0].startsWith('B$2J0100')).toBe(true);
+    });
+
+    it('should throw when text BBQr payload exceeds 1295 chunks', () => {
+      expect(() => service.generateBBQrTextFrames('x'.repeat(2000), 'U', 1)).toThrow(
+        'Payload too large for BBQr',
+      );
+    });
+
+    it('should generate animated UR frames from plain text', () => {
+      const frames = service.generateUrTextFrames('[aabbccdd/48h/1h/0h/2h]tpub1234', 40);
+      expect(Array.isArray(frames)).toBe(true);
+      expect(frames.length).toBeGreaterThan(0);
+      expect(frames[0].startsWith('UR:')).toBe(true);
+    });
+  });
+
+  describe('processTextFragment (Plain Text, UR & BBQr)', () => {
+    it('should return trimmed plain text / JSON / key-origin strings directly', () => {
+      const keyExpr =
+        '  [aabbccdd/48h/1h/0h/2h]tpubDFH9dgzveyD8zTbPUFuLrGmCydNvxehyNdUXKJAQN8x4aZ4j6UZqGfnqFrD4NqyaTVGKbvEW54tsvPTK2UoSbCC1PJY8iCNiwTL3yZEHEQ2  ';
+      expect(service.processTextFragment(keyExpr)).toBe(keyExpr.trim());
+      expect(service.scanError()).toBeNull();
+    });
+
+    it('should handle invalid input and errors gracefully in processTextFragment', () => {
+      expect(service.processTextFragment(null as any)).toBeNull();
+      expect(service.scanError()).toBe('Invalid QR data received.');
+
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      service.processTextFragment('B$ZP0100INVALID_DEFLATE_DATA');
+      expect(service.scanError()).toBe('Decoding failure. Check wallet export format.');
+      expect(service.scanProgress()).toBe(0);
+    });
+
+    it('should round-trip text through generateUrTextFrames and processTextFragment', () => {
+      const original = '[aabbccdd/48h/1h/0h/2h]tpub1234567890';
+      const frames = service.generateUrTextFrames(original, 200);
+
+      let decoded: string | null = null;
+      for (const f of frames) {
+        decoded = service.processTextFragment(f);
+        if (decoded) break;
+      }
+
+      expect(decoded).toBe(original);
+    });
+
+    it('should round-trip text through generateBBQrTextFrames (H, 2, and multi-part) and processTextFragment', () => {
+      const original = '{"xfp":"aabbccdd","deriv":"m/48h/1h/0h/2h"}';
+
+      // Base32 ('2') multi-part
+      const b32Frames = service.generateBBQrTextFrames(original, 'J', 16);
+      expect(b32Frames.length).toBeGreaterThan(1);
+
+      let decodedB32: string | null = null;
+      for (let i = 0; i < b32Frames.length - 1; i++) {
+        expect(service.processTextFragment(b32Frames[i])).toBeNull();
+      }
+      decodedB32 = service.processTextFragment(b32Frames[b32Frames.length - 1]);
+      expect(decodedB32).toBe(original);
+
+      // Hex ('H') single-part
+      const hexPayload = Array.from(new TextEncoder().encode(original))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase();
+      expect(service.processTextFragment(`B$HU0100${hexPayload}`)).toBe(original);
+    });
+
+    it('should handle UR checksum failure and incomplete UR fragments in processTextFragment', () => {
+      vi.spyOn(service['decoder'], 'receivePart').mockImplementation(() => {});
+      vi.spyOn(service['decoder'], 'isComplete').mockReturnValue(true);
+      vi.spyOn(service['decoder'], 'isSuccess').mockReturnValue(false);
+
+      expect(service.processTextFragment('UR:BYTES/1-1/BAD')).toBeNull();
+      expect(service.scanError()).toBe('UR checksum failed. Please rescan.');
+    });
+  });
 });
