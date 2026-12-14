@@ -1,7 +1,5 @@
 import { KeyOriginRecord, DescriptorScriptType} from '../types/client-events';
 
-
-
 export const BIP341_NUMS_PUBKEY =
   '50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0';
 
@@ -353,7 +351,7 @@ export class DescriptorUtils {
     const clean = (rawInput || '').trim();
     if (!clean) return null;
 
-    // 1. Direct [fingerprint/path]xpub key-origin expression
+    // Direct [fingerprint/path]xpub key-origin expression
     const direct = this.parseKeyOrigin(clean);
     if (direct) {
       return {
@@ -362,7 +360,7 @@ export class DescriptorUtils {
       };
     }
 
-    // 2. JSON keystore export (multi-script BIP-48/45 or generic single-key JSON)
+    // JSON keystore export (multi-script BIP-48/45 or generic single-key JSON)
     if (clean.startsWith('{')) {
       try {
         const json = JSON.parse(clean);
@@ -432,7 +430,7 @@ export class DescriptorUtils {
       }
     }
 
-    // 3. Single-key descriptor text fallback
+    // Single-key descriptor text fallback
     const extracted = this.extractKeyOrigins(clean);
     if (extracted.length === 1) {
       return {

@@ -491,6 +491,10 @@ describe('Gated API Endpoints: POST /api/room & GET /api/room/:id/websocket', ()
         await waitOnExecutionContext(ctx);
 
         expect(res.status).not.toBe(403);
+        if (res.webSocket) {
+            res.webSocket.accept();
+            res.webSocket.close(1000, 'Test cleanup');
+        }
     });
 });
 
@@ -558,10 +562,21 @@ describe('SigningRoom Durable Object', () => {
         if (!client) return;
         try {
             if (client.readyState === WebSocket.OPEN || client.readyState === WebSocket.CONNECTING) {
-                client.close(1000, 'Test cleanup');
+                await new Promise<void>((resolve) => {
+                    const timer = setTimeout(resolve, 50);
+                    client.addEventListener(
+                        'close',
+                        () => {
+                            clearTimeout(timer);
+                            resolve();
+                        },
+                        { once: true },
+                    );
+                    client.close(1000, 'Test cleanup');
+                });
             }
         } catch {}
-        await new Promise((r) => setTimeout(r, 15));
+        await new Promise((r) => setTimeout(r, 10));
     }
 
     it('should initialize a room via POST /api/room with first-party origin', async () => {
@@ -3105,6 +3120,18 @@ describe('SigningRoom Durable Object', () => {
                     ).toBe(true),
                 );
 
+                wsA.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-att-a' },
+                        encryptedLogBlob: 'log-att-a',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsB.some((m) => m.type === 'DESCRIPTOR_ATTESTED' && m.fingerprint === FP_HEX)).toBe(true),
+                );
+
                 // Guest B attests; another session cannot overwrite Guest B's attestation slot
                 wsB.send(
                     JSON.stringify({
@@ -3332,6 +3359,67 @@ describe('SigningRoom Durable Object', () => {
                         sendSpy.mockRestore();
                     }
                 });
+            } finally {
+                await cleanupClient(wsA);
+                await cleanupClient(wsB);
+            }
+        });
+
+        it('should reject ATTEST_DESCRIPTOR when a different participant session uploaded the key origin', async () => {
+            await initRoom({ roomType: 'descriptor', encryptedPsbt: undefined });
+            const { client: wsA, received: msgsA } = await createWebSocketClient();
+            const { client: wsB, received: msgsB } = await createWebSocketClient();
+
+            try {
+                await vi.waitFor(() => {
+                    expect(msgsA.some((m) => m.type === 'STATE_SYNC')).toBe(true);
+                    expect(msgsB.some((m) => m.type === 'STATE_SYNC')).toBe(true);
+                });
+
+                // Guest A uploads key origin for FP_HEX
+                wsA.send(
+                    JSON.stringify({
+                        type: 'UPLOAD_KEY_ORIGIN',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-xpub-a' },
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsB.some((m) => m.type === 'KEY_ORIGIN_UPDATED' && m.fingerprint === FP_HEX)).toBe(true),
+                );
+
+                // Promote wsA to admin and publish descriptor
+                wsA.send(JSON.stringify({ type: 'AUTH', token: ADMIN }));
+                await vi.waitFor(() => expect(msgsA.some((m) => m.type === 'ROLE_UPDATE')).toBe(true));
+
+                wsA.send(
+                    JSON.stringify({
+                        type: 'PUBLISH_DESCRIPTOR',
+                        encryptedDescriptor: 'enc-desc',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsB.some((m) => m.type === 'DESCRIPTOR_PUBLISHED')).toBe(true),
+                );
+
+                // Guest B tries to attest for Guest A's key origin -> rejected
+                wsB.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-att-spoof' },
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(
+                        msgsB.some(
+                            (m) =>
+                                m.type === 'ERROR_POLICY_VIOLATION' &&
+                                m.message ===
+                                    'Only the participant session that uploaded this key origin can attest for it.',
+                        ),
+                    ).toBe(true),
+                );
             } finally {
                 await cleanupClient(wsA);
                 await cleanupClient(wsB);

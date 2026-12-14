@@ -12,6 +12,7 @@ import { LicenseEngine } from './licensing/verifier';
 vi.mock('./relay/room-factory', () => ({
   RoomFactory: {
     prepareCreationPayload: vi.fn(),
+    prepareDescriptorCreationPayload: vi.fn(),
   },
 }));
 
@@ -19,6 +20,7 @@ vi.mock('./bitcoin/room-auditor', () => ({
   RoomAuditor: {
     getAuditLogCsvData: vi.fn(),
     getSettlementCsvData: vi.fn(),
+    getDescriptorCsvData: vi.fn(),
     generateAuditPdf: vi.fn(),
     verifyRoomIntegrity: vi.fn(),
     calculateForensicAnchor: vi.fn(),
@@ -1108,6 +1110,257 @@ describe('SigningRoomClient', () => {
       vi.mocked(PsbtUtils.detectProtocol).mockReturnValue('musig2');
       expect(client.detectProtocol('psbt-data')).toBe('musig2');
       expect(SigningRoomClient.detectProtocol('psbt-data')).toBe('musig2');
+    });
+  });
+
+  describe('Descriptor Room Orchestration & Operations', () => {
+    const mockDescriptorPayload = {
+      localData: {
+        roomId: 'desc-room-1',
+        encryptionKey: 'desc-key',
+        adminSecret: 'desc-secret',
+      },
+      httpPayload: {
+        roomId: 'desc-room-1',
+        roomType: 'descriptor',
+        adminToken: 'desc-admin-token',
+      },
+    };
+
+    beforeEach(() => {
+      vi.mocked(RoomFactory.prepareDescriptorCreationPayload).mockResolvedValue(
+        mockDescriptorPayload as any,
+      );
+    });
+
+    it('should create a descriptor room with optional policy, initial descriptor, and license token', async () => {
+      client.setLicenseToken('srl_desc_license');
+      mockFetch.mockResolvedValueOnce({ ok: true });
+      vi.spyOn(client.engine, 'encrypt').mockResolvedValue('mock-policy-blob');
+      vi.spyOn(client.engine, 'sha256').mockResolvedValue('mock-token-hash');
+
+      const policy = { scriptType: 'wsh-sortedmulti' as const, threshold: 2, totalCosigners: 3 };
+      const res = await client.createDescriptorRoom(
+        'signet',
+        'Vault Setup',
+        'wsh(sortedmulti(2,...))#abcd1234',
+        policy,
+      );
+
+      expect(RoomFactory.prepareDescriptorCreationPayload).toHaveBeenCalledWith(
+        client.engine,
+        'signet',
+        'Vault Setup',
+        '1.2.0',
+        'wsh(sortedmulti(2,...))#abcd1234',
+        policy,
+      );
+      const bodySent = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(bodySent.licenseToken).toBe('srl_desc_license');
+      expect(res.payload).toEqual(mockDescriptorPayload);
+      expect(res.defaultRoleToken).toHaveLength(32);
+
+      // Error response branch
+      mockFetch.mockResolvedValueOnce({ ok: false, text: async () => 'Bad descriptor payload' });
+      await expect(client.createDescriptorRoom('signet')).rejects.toThrow(
+        'Failed to create descriptor room: Bad descriptor payload',
+      );
+    });
+
+    it('should create a descriptor room and join as coordinator via createDescriptorRoomAndJoin', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true });
+      vi.spyOn(client.engine, 'encrypt').mockResolvedValue('mock-policy-blob');
+      vi.spyOn(client.engine, 'sha256').mockResolvedValue('mock-token-hash');
+
+      const joinSpy = vi.spyOn(client.relay, 'joinRoom').mockImplementation(async () => {
+        client.relay.events.dispatch('ROOM_CONNECTED');
+        client.relay.events.dispatch('SESSION_CONNECTED', 'sid-desc-1');
+        client.relay.events.dispatch('STATE_SYNC_DECRYPTED');
+      });
+
+      const claimSpy = vi.spyOn(client.relay, 'claimCoordinator').mockImplementation(() => {
+        client.relay.events.dispatch('ROLE_UPDATE', 'admin');
+      });
+
+      const res = await client.createDescriptorRoomAndJoin('testnet');
+
+      expect(joinSpy).toHaveBeenCalled();
+      expect(claimSpy).toHaveBeenCalledWith('desc-admin-token');
+      expect(res.roomId).toBe('desc-room-1');
+      expect(res.encryptionKey).toBe('desc-key');
+      expect(res.adminSecret).toBe('desc-secret');
+      expect(res.defaultRoleToken).toHaveLength(32);
+      expect(client.getConstraints()?.canContribute).toBe(true);
+    });
+
+    it('should format descriptor room capability labels when joining with a role token', async () => {
+      client.store.set({ roomType: 'descriptor' } as any);
+      vi.spyOn(client.relay, 'joinRoom').mockImplementation(async () => {
+        // Re-set roomType after store.init() inside joinRoom
+        client.store.set({ roomType: 'descriptor' } as any);
+        client.relay.events.dispatch('ROOM_CONNECTED');
+        client.relay.events.dispatch('SESSION_CONNECTED', 'sid-desc-role');
+        client.relay.events.dispatch('STATE_SYNC_DECRYPTED');
+      });
+      vi.spyOn(client.relay, 'send').mockImplementation((type) => {
+        if (type === 'AUTH_ROLE') {
+          client.relay.events.dispatch('CONSTRAINT_UPDATE' as any, {
+            policyBlob: 'enc-desc-constraints',
+          });
+        }
+      });
+      vi.spyOn(client.engine, 'decrypt').mockResolvedValueOnce(
+        JSON.stringify({
+          canContribute: true,
+          canExportPayload: true,
+          canExportAudit: true,
+          canViewDetails: true,
+          canViewSigners: true,
+          canShareSession: true,
+        }),
+      );
+      const logSpy = vi.spyOn(client, 'logParticipantAction').mockResolvedValue(undefined);
+
+      await client.joinRoom('desc-room-1', '#desc-key:desc-role-token');
+
+      expect(logSpy).toHaveBeenCalledWith(
+        'User Joined',
+        'Allowed: Contribute, Descriptor, Audit, Details, Signers, Share',
+      );
+    });
+
+    it('should relay KEY_ORIGIN_DECRYPTED and DESCRIPTOR_ATTESTED_DECRYPTED into SDK events', () => {
+      const dispatched: any[] = [];
+      client.relay.events.on('KEY_ORIGIN_RECEIVED').subscribe((e) => dispatched.push(e));
+      client.relay.events.on('DESCRIPTOR_ATTESTED').subscribe((e) => dispatched.push(e));
+
+      client.store.set({
+        keyOrigins: { aabbccdd: { fingerprint: 'aabbccdd' } },
+        attestations: { aabbccdd: { fingerprint: 'aabbccdd' } },
+      } as any);
+
+      client.relay.events.dispatch('KEY_ORIGIN_DECRYPTED', {
+        fingerprint: 'aabbccdd',
+        record: { fingerprint: 'aabbccdd', derivationPath: "48'/1'/0'/2'", xpub: 'tpub1' },
+      });
+
+      client.relay.events.dispatch('DESCRIPTOR_ATTESTED_DECRYPTED', {
+        fingerprint: 'aabbccdd',
+        attestation: { fingerprint: 'aabbccdd', canonicalChecksum: 'abcd1234', verifiedAt: 1000 },
+      });
+
+      expect(dispatched).toHaveLength(2);
+      expect(dispatched[0].payload.keyOriginsCount).toBe(1);
+      expect(dispatched[1].payload.attestationsCount).toBe(1);
+    });
+
+    it('should execute uploadKeyOrigin, publishDescriptor, and attestDescriptor wrappers', async () => {
+      const record = {
+        fingerprint: 'aabbccdd',
+        derivationPath: "48'/1'/0'/2'",
+        xpub: 'tpubD6NzVbkrYhZ4XgiXtGrdW5h1SplitterTest11111111111111111111111111111111111111111111111111111111111111111',
+      };
+      const uploadSpy = vi.spyOn(client.relay, 'uploadKeyOrigin').mockImplementation(async () => {
+        client.relay.events.dispatch('KEY_ORIGIN_DECRYPTED');
+      });
+      await client.uploadKeyOrigin(record);
+      expect(uploadSpy).toHaveBeenCalledWith(record, 'Guest (Unknown)');
+
+      // Publish with auto-calculated checksum when canonicalDescriptor is omitted
+      const rawDesc = `wsh(sortedmulti(2,[${record.fingerprint}/48h/1h/0h/2h]${record.xpub}/<0;1>/*))`;
+      const publishSpy = vi
+        .spyOn(client.relay, 'publishDescriptor')
+        .mockImplementation(async () => {
+          client.relay.events.dispatch('DESCRIPTOR_PUBLISHED_DECRYPTED');
+        });
+      await client.publishDescriptor(rawDesc);
+      expect(publishSpy).toHaveBeenCalledWith(
+        rawDesc,
+        expect.stringMatching(/^wsh\(sortedmulti\(2,.*\)#[a-z0-9]{8}$/),
+        'Guest (Unknown)',
+      );
+
+      // attestDescriptor throws when no descriptor is published yet
+      client.store.set({ roomType: 'descriptor', descriptor: null, canonicalDescriptor: null } as any);
+      await expect(client.attestDescriptor('aabbccdd')).rejects.toThrow(
+        'Cannot attest: No descriptor has been published in this room.',
+      );
+
+      // attestDescriptor derives checksum from room state when canonicalChecksum is omitted
+      const publishedCanonical = publishSpy.mock.calls[0][1]!;
+      client.store.set({
+        roomType: 'descriptor',
+        canonicalDescriptor: publishedCanonical,
+      } as any);
+      const attestSpy = vi.spyOn(client.relay, 'attestDescriptor').mockImplementation(async () => {
+        client.relay.events.dispatch('DESCRIPTOR_ATTESTED_DECRYPTED');
+      });
+      await client.attestDescriptor('AABBCCDD', undefined, 'Verified on device');
+      expect(attestSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fingerprint: 'aabbccdd',
+          canonicalChecksum: publishedCanonical.split('#')[1],
+          note: 'Verified on device',
+        }),
+        'Guest (Unknown)',
+      );
+    });
+
+    it('should compute getDescriptorProgress across key origins, descriptor keys, and attestations', () => {
+      // Empty / uninitialized state
+      client.store.set(null);
+      expect(client.getDescriptorProgress()).toEqual({
+        keyOriginsCount: 0,
+        attestationsCount: 0,
+        hasDescriptor: false,
+        allAttested: false,
+      });
+
+      const xpub =
+        'tpubDFH9dgzveyD8zTbPUFuLrGmCydNvxehyNdUXKJAQN8x4aZ4j6UZqGfnqFrD4NqyaTVGKbvEW54tsvPTK2UoSbCC1PJY8iCNiwTL3yZEHEQ2';
+      const descWithTwoKeys = `wsh(sortedmulti(2,[11111111/48h/1h/0h/2h]${xpub}/<0;1>/*,[22222222/48h/1h/0h/2h]${xpub}/<0;1>/*))`;
+
+      // Partial attestations (1 of 2)
+      client.store.set({
+        roomType: 'descriptor',
+        descriptor: descWithTwoKeys,
+        keyOrigins: { '11111111': { fingerprint: '11111111' } },
+        attestations: { '11111111': { fingerprint: '11111111' } },
+      } as any);
+
+      expect(client.getDescriptorProgress()).toEqual({
+        keyOriginsCount: 2,
+        attestationsCount: 1,
+        hasDescriptor: true,
+        allAttested: false,
+      });
+
+      // All attested (2 of 2)
+      client.store.set({
+        roomType: 'descriptor',
+        descriptor: descWithTwoKeys,
+        keyOrigins: { '11111111': { fingerprint: '11111111' } },
+        attestations: {
+          '11111111': { fingerprint: '11111111' },
+          '22222222': { fingerprint: '22222222' },
+        },
+      } as any);
+
+      expect(client.getDescriptorProgress()).toEqual({
+        keyOriginsCount: 2,
+        attestationsCount: 2,
+        hasDescriptor: true,
+        allAttested: true,
+      });
+    });
+
+    it('should route getSettlementCsvData to RoomAuditor.getDescriptorCsvData for descriptor rooms', () => {
+      const descState = { roomType: 'descriptor', roomId: 'desc-1' } as any;
+      client.store.set(descState);
+      vi.mocked(RoomAuditor.getDescriptorCsvData).mockReturnValue('descriptor-csv-output');
+
+      expect(client.getSettlementCsvData()).toBe('descriptor-csv-output');
+      expect(RoomAuditor.getDescriptorCsvData).toHaveBeenCalledWith(descState);
     });
   });
 });
