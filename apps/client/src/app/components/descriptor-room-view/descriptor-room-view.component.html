@@ -214,6 +214,23 @@
               Download File
             </button>
           </div>
+
+          @if (firstReceiveAddress()) {
+            <button id="btn-download-bsms"
+                    type="button"
+                    (click)="!canExport() ? null : downloadBsms()"
+                    [disabled]="!canExport()"
+                    class="w-full flex items-center justify-center py-2 px-3 border rounded-lg transition-all text-xs font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    [class]="!canExport() ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                    [title]="!canExport() ? 'Your role restricts descriptor exports.' : 'Download BIP-129 BSMS 1.0 backup (.bsms)'">
+              @if (!canExport()) {
+                <svg lucideLock class="mr-2 text-brand-text-muted w-3.5 h-3.5"></svg>
+              } @else {
+                <svg lucideDownload class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-3.5 h-3.5"></svg>
+              }
+              Download BSMS (.bsms)
+            </button>
+          }
         </div>
 
         <!-- Column 2: Import Key Origin / Verify & Attest -->
@@ -389,6 +406,45 @@
             }
           </div>
         </div>
+
+        <!-- First Receive Address (/0/0) for Hardware Cross-Check -->
+        @if (firstReceiveAddress(); as firstAddr) {
+          <div id="box-first-receive-address"
+               class="mb-4 bg-brand-bg border border-brand-card-border rounded-lg p-3 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] uppercase tracking-widest text-brand-text-muted font-bold">
+                First Receive Address (/0/0)
+              </span>
+              <span class="text-[10px] text-brand-text-muted">
+                Verify on hardware wallet before attesting
+              </span>
+            </div>
+
+            <div class="flex items-center justify-between gap-3 group">
+              <span class="font-mono text-xs break-all leading-relaxed"
+                    [class.select-all]="canViewDetails()">
+                @if (!canViewDetails()) {
+                  <span class="text-brand-text-muted">••••••••••••••••••••••••••••••••••••••••</span>
+                } @else {
+                  <span class="text-brand-accent font-bold">{{ splitXpub(firstAddr).prefix }}</span><span class="text-brand-text">{{ splitXpub(firstAddr).body }}</span><span class="text-brand-accent font-bold">{{ splitXpub(firstAddr).suffix }}</span>
+                }
+              </span>
+
+              <button id="btn-copy-first-address"
+                      type="button"
+                      (click)="!canViewDetails() ? null : copyFirstAddress()"
+                      [disabled]="!canViewDetails()"
+                      class="shrink-0 focus:outline-none cursor-pointer disabled:opacity-0"
+                      [title]="copiedFirstAddress() ? 'Copied!' : 'Copy First Receive Address'">
+                @if (copiedFirstAddress()) {
+                  <svg lucideCheck class="w-4 h-4 text-brand-accent"></svg>
+                } @else {
+                  <svg lucideCopy class="w-4 h-4 text-brand-text-muted hover:text-brand-text"></svg>
+                }
+              </button>
+            </div>
+          </div>
+        }
 
         <!-- Tabs -->
         <div class="w-full flex bg-brand-bg p-1 rounded-lg border border-brand-card-border mb-4">

@@ -47,15 +47,15 @@ test.describe('Descriptor Room Edge Cases & Validation', () => {
     });
 
     await expect(page.getByText('Custom Policy')).toBeVisible();
-    await expect(page.locator('#card-descriptor-details')).toContainText('11223344');
-    await expect(page.locator('#card-descriptor-details')).toContainText('55667788');
+    await expect(page.locator('#card-descriptor-details')).toContainText('e9787f86');
+    await expect(page.locator('#card-descriptor-details')).toContainText('2cb5e3b5');
 
     // In Custom Mode, uploading a matching key origin verifies & attests that cosigner
     await descPage.uploadKeyOrigin('descriptors/signet_key_alice.txt');
-    await descPage.expectCosignerStatus('11223344', 'Attested');
+    await descPage.expectCosignerStatus('e9787f86', 'Attested');
 
     await descPage.uploadKeyOrigin('descriptors/signet_key_bob.txt');
-    await descPage.expectCosignerStatus('55667788', 'Attested');
+    await descPage.expectCosignerStatus('2cb5e3b5', 'Attested');
 
     await expect(page.getByText('Descriptor Verified')).toBeVisible({ timeout: 10000 });
   });
@@ -75,7 +75,7 @@ test.describe('Descriptor Room Edge Cases & Validation', () => {
 
     // Upload Alice once, then attempt duplicate upload -> Duplicate alert
     await descPage.uploadKeyOrigin('descriptors/signet_key_alice.txt');
-    await expect(page.locator('#card-descriptor-details')).toContainText('11223344');
+    await expect(page.locator('#card-descriptor-details')).toContainText('e9787f86');
 
     await descPage.uploadKeyOrigin('descriptors/signet_key_alice.txt');
     await expect(alertModal).toBeVisible({ timeout: 5000 });
@@ -130,6 +130,8 @@ test.describe('Descriptor Room Edge Cases & Validation', () => {
       guestPage.locator('app-descriptor-room-view input[type="file"]').first(),
     ).toBeDisabled();
     await expect(guestPage.locator('#card-descriptor-details')).toContainText('Restricted by Role');
+    await expect(guestPage.locator('#btn-download-bsms')).toBeHidden();
+    await expect(guestPage.locator('#card-descriptor-details')).not.toContainText(/tb1[qp]/);
 
     await Promise.all([guestContext.close(), coordinatorContext.close()]);
   });

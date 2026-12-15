@@ -388,6 +388,51 @@ describe('DescriptorRoomViewComponent', () => {
 
       vi.useRealTimers();
     });
+
+    it('should derive firstReceiveAddress, copy it, and trigger BSMS download', () => {
+      vi.useFakeTimers();
+      const writeTextSpy = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: writeTextSpy },
+        configurable: true,
+      });
+
+      const createUrlSpy = vi.fn().mockReturnValue('blob:mock-bsms-url');
+      const revokeUrlSpy = vi.fn();
+      window.URL.createObjectURL = createUrlSpy;
+      window.URL.revokeObjectURL = revokeUrlSpy;
+
+      const mockAddr = 'tb1qmockfirstreceiveaddress000000000000000000';
+      vi.spyOn(DescriptorUtils, 'deriveFirstReceiveAddress').mockReturnValue(mockAddr);
+
+      const built = DescriptorUtils.buildCanonicalDescriptor(2, [keyA, keyB], 'wsh-sortedmulti');
+      mockSocket.roomState.set({
+        ...mockSocket.roomState(),
+        canonicalDescriptor: built.canonicalDescriptor,
+      });
+      mockSocket.keyOrigins.set([keyA, keyB]);
+
+      expect(component.firstReceiveAddress()).toBe(mockAddr);
+
+      component.copyFirstAddress();
+      expect(mockDispatcher.emitDataCopied).toHaveBeenCalledWith('first-receive-address');
+      expect(writeTextSpy).toHaveBeenCalledWith(mockAddr);
+      expect(component.copiedFirstAddress()).toBe(true);
+
+      vi.advanceTimersByTime(2100);
+      expect(component.copiedFirstAddress()).toBe(false);
+
+      component.downloadBsms();
+      expect(createUrlSpy).toHaveBeenCalled();
+      expect(revokeUrlSpy).toHaveBeenCalledWith('blob:mock-bsms-url');
+      expect(mockDispatcher.emitDownloadTriggered).toHaveBeenCalledWith('descriptor');
+
+      // Custom mode returns null and skips BSMS download
+      mockSocket.descriptorPolicy.set({ scriptType: 'custom' });
+      expect(component.firstReceiveAddress()).toBeNull();
+
+      vi.useRealTimers();
+    });
   });
 
   describe('Key Origin Import & Custom Descriptor Attestation', () => {

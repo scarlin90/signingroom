@@ -1,4 +1,8 @@
 import { KeyOriginRecord, DescriptorScriptType} from '../types/client-events';
+import { HDKey } from '@scure/bip32';
+import * as btc from '@scure/btc-signer';
+import * as musig2 from '@scure/btc-signer/musig2.js';
+import { hex } from '@scure/base';
 
 export const BIP341_NUMS_PUBKEY =
   '50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0';
@@ -457,5 +461,88 @@ export class DescriptorUtils {
     const namedJson = JSON.stringify({ name: safeName, desc: externalDescriptor });
 
     return { externalDescriptor, namedJson };
+  }
+
+  private static compareBytes(a: Uint8Array, b: Uint8Array): number {
+    const len = Math.min(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return a.length - b.length;
+  }
+
+  /**
+   * Derives the first receive address (`/0/0`) for standard multisig/MuSig2 descriptor policies
+   * so cosigners can cross-check it on their hardware wallet screen before attesting.
+   * Returns `null` for custom policies or if derivation fails.
+   */
+  static deriveFirstReceiveAddress(
+    policy: { scriptType: DescriptorScriptType | 'custom'; threshold: number } | null | undefined,
+    records: KeyOriginRecord[],
+    network: 'bitcoin' | 'testnet' | 'signet' = 'bitcoin',
+  ): string | null {
+    if (!policy || policy.scriptType === 'custom' || records.length === 0) {
+      return null;
+    }
+
+    try {
+      const isMainnet = network === 'bitcoin';
+      const btcNet = isMainnet ? btc.NETWORK : btc.TEST_NETWORK;
+      const versions = isMainnet
+        ? { private: 0x0488ade4, public: 0x0488b21e }
+        : { private: 0x04358394, public: 0x043587cf };
+
+      const compressedPubkeys = records.map((r) => {
+        const node = HDKey.fromExtendedKey(r.xpub, versions);
+        const child = node.deriveChild(0).deriveChild(0);
+        if (!child.publicKey) {
+          throw new Error(`Failed to derive /0/0 public key for ${r.fingerprint}`);
+        }
+        return child.publicKey;
+      });
+
+      switch (policy.scriptType) {
+        case 'sh-sortedmulti': {
+          const sorted = [...compressedPubkeys].sort(this.compareBytes);
+          return btc.p2sh(btc.p2ms(policy.threshold, sorted), btcNet).address ?? null;
+        }
+        case 'sh-wsh-sortedmulti': {
+          const sorted = [...compressedPubkeys].sort(this.compareBytes);
+          return (
+            btc.p2sh(btc.p2wsh(btc.p2ms(policy.threshold, sorted), btcNet), btcNet).address ?? null
+          );
+        }
+        case 'wsh-sortedmulti': {
+          const sorted = [...compressedPubkeys].sort(this.compareBytes);
+          return btc.p2wsh(btc.p2ms(policy.threshold, sorted), btcNet).address ?? null;
+        }
+        case 'tr-sortedmulti_a': {
+          const sortedXOnly = compressedPubkeys.map((p) => p.slice(1)).sort(this.compareBytes);
+          const numsKey = hex.decode(BIP341_NUMS_PUBKEY);
+          const leaf = btc.p2tr_ms(policy.threshold, sortedXOnly);
+          return btc.p2tr(numsKey, { script: leaf.script }, btcNet).address ?? null;
+        }
+        case 'tr-musig': {
+          const sorted = musig2.sortKeys(compressedPubkeys);
+          const aggXOnly = musig2.keyAggExport(musig2.keyAggregate(sorted));
+          return btc.p2tr(aggXOnly, undefined, btcNet).address ?? null;
+        }
+        default:
+          return null;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Formats a canonical BIP-380 descriptor and its `/0/0` first receive address
+   * into a BIP-129 BSMS 1.0 plain-text backup file.
+   */
+  static toBsmsExport(canonicalDescriptor: string, firstReceiveAddress: string): string {
+    const withoutChecksum = canonicalDescriptor.trim().split('#')[0];
+    const bsmsTemplate = withoutChecksum.replace(/\/<0;1>\/\*/g, '/**');
+
+    return ['BSMS 1.0', bsmsTemplate, '/0/*,/1/*', firstReceiveAddress.trim()].join('\n');
   }
 }

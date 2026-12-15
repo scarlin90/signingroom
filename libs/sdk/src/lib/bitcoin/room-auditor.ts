@@ -156,6 +156,8 @@ export class RoomAuditor {
       status = 'Awaiting Descriptor Publish';
     }
 
+    const firstAddress = this.getDescriptorFirstAddress(state);
+
     const headers = [
       'Date',
       'Room ID',
@@ -163,6 +165,7 @@ export class RoomAuditor {
       'Script Type',
       'Quorum',
       'Checksum',
+      'First Receive Address (/0/0)',
       'Canonical Descriptor',
       'Cosigners',
       'Witnesses',
@@ -176,6 +179,7 @@ export class RoomAuditor {
       scriptType,
       quorum,
       checksum ? `#${checksum}` : 'Pending',
+      firstAddress || 'N/A',
       activeDescriptor || 'Pending',
       cosignersList,
       witnessesList,
@@ -207,6 +211,10 @@ export class RoomAuditor {
       csvContent += `# Network: ${state.network}\n`;
       if (isDescriptor) {
         csvContent += `# Descriptor Checksum: ${checksum}\n`;
+        const firstAddr = this.getDescriptorFirstAddress(state);
+        if (firstAddr) {
+          csvContent += `# First Receive Address (/0/0): ${firstAddr}\n`;
+        }
       } else {
         csvContent += `# Final TxId: ${state.finalTxId || 'Pending'}\n`;
       }
@@ -485,6 +493,20 @@ export class RoomAuditor {
       doc.setFont('helvetica', 'bold');
       doc.text(`Descriptor Checksum: ${checksum || 'None'}`, 20, y);
       y += 6;
+
+      const firstAddress = this.getDescriptorFirstAddress(state);
+      if (firstAddress) {
+        doc.setFontSize(10);
+        doc.setTextColor(50);
+        doc.setFont('helvetica', 'bold');
+        doc.text('First Receive Address (/0/0):', 20, y);
+        y += 5;
+
+        doc.setFontSize(8);
+        doc.setFont('courier', 'normal');
+        this.printHighlightedAddress(doc, firstAddress, 20, y, brandColor);
+        y += 8;
+      }
 
       doc.setFontSize(8);
       doc.setFont('courier', 'normal');
@@ -1137,6 +1159,27 @@ export class RoomAuditor {
     const filename = `${prefix}_Audit_${dateStr}_Room-${shortId}_${artifactSuffix}.pdf`;
 
     return { doc, filename };
+  }
+
+  private static getDescriptorFirstAddress(state: RoomState): string | null {
+    const activeDesc = state.canonicalDescriptor || state.descriptor;
+    if (!activeDesc || !state.descriptorPolicy || state.descriptorPolicy.scriptType === 'custom') {
+      return null;
+    }
+
+    const mergedKeys = new Map<string, any>();
+    for (const extracted of DescriptorUtils.extractKeyOrigins(activeDesc)) {
+      mergedKeys.set(extracted.fingerprint.toLowerCase(), extracted);
+    }
+    for (const [fp, rec] of Object.entries(state.keyOrigins || {})) {
+      mergedKeys.set(fp.toLowerCase(), rec);
+    }
+
+    return DescriptorUtils.deriveFirstReceiveAddress(
+      state.descriptorPolicy,
+      Array.from(mergedKeys.values()),
+      state.network || 'bitcoin',
+    );
   }
 
   /**

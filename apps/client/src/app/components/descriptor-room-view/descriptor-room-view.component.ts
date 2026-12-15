@@ -89,7 +89,7 @@ export class DescriptorRoomViewComponent {
   public copiedXpub = signal<string | null>(null);
   public myFingerprints = signal<string[]>([]);
 
-  // Details inspector state (mirrors Transaction Details tabs & search)
+  public copiedFirstAddress = signal(false);
   public detailsTab = signal<'keys' | 'raw'>('keys');
   public keySearchQuery = signal('');
 
@@ -159,6 +159,17 @@ export class DescriptorRoomViewComponent {
     } catch {
       return null;
     }
+  });
+
+  public firstReceiveAddress = computed(() => {
+    const desc = this.activeDescriptor();
+    const policy = this.policy();
+    const keys = this.socket.keyOrigins();
+    if (!desc || !policy || policy.scriptType === 'custom' || keys.length === 0) {
+      return null;
+    }
+    const network = this.socket.roomState()?.network || 'bitcoin';
+    return DescriptorUtils.deriveFirstReceiveAddress(policy, keys, network);
   });
 
   public canUpload = computed(
@@ -384,6 +395,35 @@ export class DescriptorRoomViewComponent {
     const a = document.createElement('a');
     a.href = url;
     a.download = `wallet_descriptor_${checksum}.txt`;
+    a.click();
+    window.URL.revokeObjectURL(url);
+  }
+
+  copyFirstAddress() {
+    if (!this.canViewDetails()) return;
+    const addr = this.firstReceiveAddress();
+    if (!addr) return;
+    navigator.clipboard.writeText(addr);
+    this.copiedFirstAddress.set(true);
+    this.dispatcher.emitDataCopied('first-receive-address');
+    setTimeout(() => this.copiedFirstAddress.set(false), 2000);
+  }
+
+  downloadBsms() {
+    if (!this.canExport()) return;
+    const desc = this.activeDescriptor();
+    const firstAddr = this.firstReceiveAddress();
+    if (!desc || !firstAddr) return;
+
+    const checksum = this.activeChecksum() || 'descriptor';
+    const bsmsContent = DescriptorUtils.toBsmsExport(desc, firstAddr);
+    this.dispatcher.emitDownloadTriggered('descriptor');
+
+    const blob = new Blob([bsmsContent], { type: 'text/plain;charset=utf-8' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wallet_descriptor_${checksum}.bsms`;
     a.click();
     window.URL.revokeObjectURL(url);
   }

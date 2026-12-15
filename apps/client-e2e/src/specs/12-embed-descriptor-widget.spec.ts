@@ -102,8 +102,8 @@ test.describe('Embedded Descriptor Widget Integration', () => {
     }).toPass({ timeout: 10000 });
 
     // Attest both keys
-    await clickInFrame(frame.locator('#btn-attest-11223344'));
-    await clickInFrame(frame.locator('#btn-attest-55667788'));
+    await clickInFrame(frame.locator('#btn-attest-e9787f86'));
+    await clickInFrame(frame.locator('#btn-attest-2cb5e3b5'));
 
     // Wait for the UI to reflect full attestation (also captures the final snapshot)
     await expect(frame.getByText('Descriptor Verified')).toBeVisible({ timeout: 10000 });

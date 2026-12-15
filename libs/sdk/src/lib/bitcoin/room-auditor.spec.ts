@@ -207,7 +207,12 @@ describe('RoomAuditor', () => {
       expect(csv).toContain('# License-Token: srl_mockToken123');
     });
 
-    it('should inject descriptor checksum metadata in audit log CSV for descriptor rooms', () => {
+    it('should inject descriptor checksum and first receive address metadata in audit log CSV for descriptor rooms', () => {
+      const mockAddr = 'bc1qmockfirstreceiveaddress000000000000000000';
+      const deriveSpy = vi
+        .spyOn(DescriptorUtils, 'deriveFirstReceiveAddress')
+        .mockReturnValueOnce(mockAddr);
+
       const licensedDescriptorState = {
         ...mockDescriptorState,
         licenseToken: 'srl_descToken999',
@@ -215,6 +220,7 @@ describe('RoomAuditor', () => {
       const csv = RoomAuditor.getAuditLogCsvData(licensedDescriptorState as any);
       expect(csv).toContain('# Room Type: descriptor');
       expect(csv).toContain(`# Descriptor Checksum: #${builtCanonical.checksum}`);
+      expect(csv).toContain(`# First Receive Address (/0/0): ${mockAddr}`);
       expect(csv).not.toContain('# Final TxId:');
 
       // Also cover pending descriptor checksum branch
@@ -225,6 +231,9 @@ describe('RoomAuditor', () => {
       };
       const pendingCsv = RoomAuditor.getAuditLogCsvData(pendingLicensed as any);
       expect(pendingCsv).toContain('# Descriptor Checksum: Pending');
+      expect(pendingCsv).not.toContain('# First Receive Address (/0/0):');
+
+      deriveSpy.mockRestore();
     });
 
     it('should handle missing audit logs and details gracefully', () => {
@@ -260,7 +269,7 @@ describe('RoomAuditor', () => {
     it('should format descriptor room metadata, quorum, checksum, cosigners, and attestation status', () => {
       const csv = RoomAuditor.getDescriptorCsvData(mockDescriptorState);
       expect(csv).toContain(
-        'Date,Room ID,Network,Script Type,Quorum,Checksum,Canonical Descriptor,Cosigners,Witnesses,Status',
+        'Date,Room ID,Network,Script Type,Quorum,Checksum,First Receive Address (/0/0),Canonical Descriptor,Cosigners,Witnesses,Status',
       );
       expect(csv).toContain('mainnet'); // bitcoin -> mainnet normalization
       expect(csv).toContain('wsh-sortedmulti');
@@ -270,6 +279,22 @@ describe('RoomAuditor', () => {
       expect(csv).toContain('eeff0011(Pending)');
       expect(csv).toContain('Alice [Coordinator] (sess-1)');
       expect(csv).toContain('Awaiting Attestations (1/2)');
+    });
+
+    it('should include the derived first receive address (/0/0) in CSV and fall back to N/A when unavailable', () => {
+      const mockAddr = 'bc1qmockfirstreceiveaddress000000000000000000';
+      const deriveSpy = vi
+        .spyOn(DescriptorUtils, 'deriveFirstReceiveAddress')
+        .mockReturnValueOnce(mockAddr)
+        .mockReturnValueOnce(null);
+
+      const csvWithAddr = RoomAuditor.getDescriptorCsvData(mockDescriptorState);
+      expect(csvWithAddr).toContain(mockAddr);
+
+      const csvWithoutAddr = RoomAuditor.getDescriptorCsvData(mockDescriptorState);
+      expect(csvWithoutAddr).toContain(',N/A,');
+
+      deriveSpy.mockRestore();
     });
 
     it('should report Verified & Ready once all cosigners have attested', () => {
@@ -401,6 +426,27 @@ describe('RoomAuditor', () => {
       expect(mockDoc.text).toHaveBeenCalledWith('bc1q', 20, expect.any(Number));
       expect(mockDoc.text).toHaveBeenCalledWith('testaddress', 70.5, expect.any(Number));
       expect(mockDoc.text).toHaveBeenCalledWith('123456', 121, expect.any(Number));
+    });
+
+    it('should render the highlighted First Receive Address (/0/0) in Descriptor Room PDFs when derivable', async () => {
+      const mockDoc = createMockDoc();
+      const mockAddr = 'bc1qfirstaddr123456';
+      const deriveSpy = vi
+        .spyOn(DescriptorUtils, 'deriveFirstReceiveAddress')
+        .mockReturnValueOnce(mockAddr);
+
+      await RoomAuditor.generateAuditPdf(mockDoc, mockDescriptorState, null, [], null);
+
+      expect(mockDoc.text).toHaveBeenCalledWith(
+        'First Receive Address (/0/0):',
+        20,
+        expect.any(Number),
+      );
+      expect(mockDoc.text).toHaveBeenCalledWith('bc1q', 20, expect.any(Number));
+      expect(mockDoc.text).toHaveBeenCalledWith('firstaddr', 70.5, expect.any(Number));
+      expect(mockDoc.text).toHaveBeenCalledWith('123456', 121, expect.any(Number));
+
+      deriveSpy.mockRestore();
     });
 
     it('should correctly format and render an Enterprise license with an expiration countdown', async () => {

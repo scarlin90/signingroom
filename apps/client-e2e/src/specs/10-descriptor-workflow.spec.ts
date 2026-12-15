@@ -78,21 +78,30 @@ test.describe('Multi-User Descriptor Room Workflow', () => {
     await expect(guestRoom.sessionIdButton).toContainText('2');
 
     // --- Multi-user key origin collection (.txt and Coldcard .json) ---
-    // Coordinator uploads Alice (11223344)
+    // Coordinator uploads Alice (e9787f86)
     await coordinatorDesc.uploadKeyOrigin('descriptors/signet_key_alice.txt');
-    await expect(coordinatorPage.locator('#card-descriptor-details')).toContainText('11223344');
-    await expect(guestPage.locator('#card-descriptor-details')).toContainText('11223344');
+    await expect(coordinatorPage.locator('#card-descriptor-details')).toContainText('e9787f86');
+    await expect(guestPage.locator('#card-descriptor-details')).toContainText('e9787f86');
 
-    // Guest uploads Bob (55667788) via BIP-380 text and Charlie (99aabbcc) via JSON keystore
+    // Guest uploads Bob (2cb5e3b5) via BIP-380 text and Charlie (8077c37f) via JSON keystore
     await guestDesc.uploadKeyOrigin('descriptors/signet_key_bob.txt');
-    await expect(guestPage.locator('#card-descriptor-details')).toContainText('55667788');
+    await expect(guestPage.locator('#card-descriptor-details')).toContainText('2cb5e3b5');
 
     await guestDesc.uploadKeyOrigin('descriptors/signet_key_charlie.json');
-    await expect(guestPage.locator('#card-descriptor-details')).toContainText('99aabbcc');
+    await expect(guestPage.locator('#card-descriptor-details')).toContainText('8077c37f');
 
     // --- Coordinator publishes canonical descriptor ---
     await expect(coordinatorDesc.publishButton).toBeVisible({ timeout: 10000 });
     await coordinatorDesc.publishButton.click();
+
+    await expect(coordinatorDesc.firstReceiveAddressBox).toBeVisible({ timeout: 10000 });
+    await expect(coordinatorDesc.firstReceiveAddressBox).toContainText(/tb1q[0-9a-z]{38,58}/);
+
+    const [bsmsDownload] = await Promise.all([
+      coordinatorPage.waitForEvent('download'),
+      coordinatorDesc.downloadBsmsButton.click(),
+    ]);
+    expect(bsmsDownload.suggestedFilename()).toMatch(/^wallet_descriptor_[a-z0-9]{8}\.bsms$/i);
 
     // Both participants transition to Step 2 and see the 8-char BIP-380 checksum
     await expect(coordinatorPage.getByText(/Step 2 of 2 · Verify & Attest/i)).toBeVisible({
@@ -109,13 +118,13 @@ test.describe('Multi-User Descriptor Room Workflow', () => {
 
     // --- Multi-user attestation ---
     // Coordinator attests Alice's key (uploaded from Coordinator's session)
-    await coordinatorDesc.getAttestButton('11223344').click();
-    await coordinatorDesc.expectCosignerStatus('11223344', 'Attested');
-    await guestDesc.expectCosignerStatus('11223344', 'Attested');
+    await coordinatorDesc.getAttestButton('e9787f86').click();
+    await coordinatorDesc.expectCosignerStatus('e9787f86', 'Attested');
+    await guestDesc.expectCosignerStatus('e9787f86', 'Attested');
 
     // Guest attests Bob's and Charlie's keys (uploaded from Guest's session)
-    await guestDesc.getAttestButton('55667788').click();
-    await guestDesc.getAttestButton('99aabbcc').click();
+    await guestDesc.getAttestButton('2cb5e3b5').click();
+    await guestDesc.getAttestButton('8077c37f').click();
 
     // --- Verify completion state & descriptor CSV export ---
     await expect(coordinatorPage.getByText('Descriptor Verified')).toBeVisible({ timeout: 10000 });
@@ -142,8 +151,9 @@ test.describe('Descriptor Script Types & Quorum Matrix', () => {
       threshold: 2,
       expectedQuorumText: '2-of-2',
       expectedDescriptorPrefix: 'sh(sortedmulti(2,',
+      expectedAddressPattern: /2[1-9A-HJ-NP-Za-km-z]{33,34}/,
       fixtures: ['descriptors/signet_key_alice.txt', 'descriptors/signet_key_bob.txt'],
-      fingerprints: ['11223344', '55667788'],
+      fingerprints: ['e9787f86', '2cb5e3b5'],
     },
     {
       name: 'Nested SegWit (2-of-3)',
@@ -152,12 +162,13 @@ test.describe('Descriptor Script Types & Quorum Matrix', () => {
       threshold: 2,
       expectedQuorumText: '2-of-3',
       expectedDescriptorPrefix: 'sh(wsh(sortedmulti(2,',
+      expectedAddressPattern: /2[1-9A-HJ-NP-Za-km-z]{33,34}/,
       fixtures: [
         'descriptors/signet_key_alice.txt',
         'descriptors/signet_key_bob.txt',
         'descriptors/signet_key_charlie.txt',
       ],
-      fingerprints: ['11223344', '55667788', '99aabbcc'],
+      fingerprints: ['e9787f86', '2cb5e3b5', '8077c37f'],
     },
     {
       name: 'Taproot (2-of-3)',
@@ -166,12 +177,13 @@ test.describe('Descriptor Script Types & Quorum Matrix', () => {
       threshold: 2,
       expectedQuorumText: '2-of-3',
       expectedDescriptorPrefix: 'tr(',
+      expectedAddressPattern: /tb1p[0-9a-z]{58}/,
       fixtures: [
         'descriptors/signet_key_alice.txt',
         'descriptors/signet_key_bob.txt',
         'descriptors/signet_key_charlie.txt',
       ],
-      fingerprints: ['11223344', '55667788', '99aabbcc'],
+      fingerprints: ['e9787f86', '2cb5e3b5', '8077c37f'],
     },
     {
       name: 'Taproot MuSig2 (2-of-2 N-of-N)',
@@ -180,8 +192,9 @@ test.describe('Descriptor Script Types & Quorum Matrix', () => {
       threshold: 2,
       expectedQuorumText: '2-of-2',
       expectedDescriptorPrefix: 'tr(musig(',
+      expectedAddressPattern: /tb1p[0-9a-z]{58}/,
       fixtures: ['descriptors/signet_key_alice.txt', 'descriptors/signet_key_bob.txt'],
-      fingerprints: ['11223344', '55667788'],
+      fingerprints: ['e9787f86', '2cb5e3b5'],
     },
   ];
 
@@ -220,6 +233,13 @@ test.describe('Descriptor Script Types & Quorum Matrix', () => {
 
       await expect(descPage.publishButton).toBeVisible({ timeout: 10000 });
       await descPage.publishButton.click();
+
+      // Verify /0/0 first receive address renders with the expected script prefix
+      await expect(descPage.firstReceiveAddressBox).toBeVisible({ timeout: 10000 });
+      await expect(descPage.firstReceiveAddressBox).toContainText(
+        scenario.expectedAddressPattern,
+      );
+      await expect(descPage.downloadBsmsButton).toBeEnabled();
 
       await expect(page.locator('#card-descriptor-details')).toContainText(
         scenario.expectedDescriptorPrefix,

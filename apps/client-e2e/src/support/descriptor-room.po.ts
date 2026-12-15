@@ -10,6 +10,8 @@ export class DescriptorRoomPage {
   readonly keysTabButton: Locator;
   readonly rawTabButton: Locator;
   readonly keySearchInput: Locator;
+  readonly firstReceiveAddressBox: Locator;
+  readonly downloadBsmsButton: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -20,6 +22,8 @@ export class DescriptorRoomPage {
     this.keysTabButton = page.locator('#btn-tab-key-origins');
     this.rawTabButton = page.locator('#btn-tab-raw-descriptor');
     this.keySearchInput = page.getByPlaceholder(/Search key origins/i);
+    this.firstReceiveAddressBox = page.locator('#box-first-receive-address');
+    this.downloadBsmsButton = page.locator('#btn-download-bsms');
   }
 
   async uploadKeyOrigin(relativeFixturePath: string) {

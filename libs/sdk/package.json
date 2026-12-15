@@ -18,11 +18,12 @@
     }
   },
   "dependencies": {
+    "@scure/bip32": "^2.5.0",
     "@scure/btc-signer": "^2.0.1",
-    "rxjs": "7.8.2",
-    "jspdf": "^4.0.0"
+    "jspdf": "^4.0.0",
+    "rxjs": "7.8.2"
   },
   "overrides": {
-    "dompurify": "^3.24.2" 
+    "dompurify": "^3.24.2"
   }
 }

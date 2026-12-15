@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { DescriptorUtils, BIP341_NUMS_PUBKEY } from './descriptor-utils';
+import { HDKey } from '@scure/bip32';
 
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
@@ -346,6 +347,98 @@ describe('DescriptorUtils', () => {
       const parsedJson = JSON.parse(exported.namedJson);
       expect(parsedJson.name).toBe('My Very Long Treasur'); // sliced to 20 chars
       expect(parsedJson.desc).toBe(exported.externalDescriptor);
+    });
+  });
+
+  describe('First Receive Address Derivation & BSMS Export', () => {
+    const TESTNET_VERSIONS = { private: 0x04358394, public: 0x043587cf };
+    const tpub1 = HDKey.fromMasterSeed(new Uint8Array(32).fill(1), TESTNET_VERSIONS)
+      .derive("m/48'/1'/0'/2'")
+      .publicExtendedKey;
+    const tpub2 = HDKey.fromMasterSeed(new Uint8Array(32).fill(2), TESTNET_VERSIONS)
+      .derive("m/48'/1'/0'/2'")
+      .publicExtendedKey;
+    const records = [
+      { fingerprint: '11223344', derivationPath: "m/48'/1'/0'/2'", xpub: tpub1 },
+      { fingerprint: '55667788', derivationPath: "m/48'/1'/0'/2'", xpub: tpub2 },
+    ];
+
+    it('should derive valid /0/0 first receive addresses for all standard script types on signet', () => {
+      const legacy = DescriptorUtils.deriveFirstReceiveAddress(
+        { scriptType: 'sh-sortedmulti', threshold: 2 },
+        records,
+        'signet',
+      );
+      const nested = DescriptorUtils.deriveFirstReceiveAddress(
+        { scriptType: 'sh-wsh-sortedmulti', threshold: 2 },
+        records,
+        'signet',
+      );
+      const segwit = DescriptorUtils.deriveFirstReceiveAddress(
+        { scriptType: 'wsh-sortedmulti', threshold: 2 },
+        records,
+        'signet',
+      );
+      const taproot = DescriptorUtils.deriveFirstReceiveAddress(
+        { scriptType: 'tr-sortedmulti_a', threshold: 2 },
+        records,
+        'signet',
+      );
+      const musig = DescriptorUtils.deriveFirstReceiveAddress(
+        { scriptType: 'tr-musig', threshold: 2 },
+        records,
+        'signet',
+      );
+
+      expect(legacy).toMatch(/^2/);
+      expect(nested).toMatch(/^2/);
+      expect(segwit).toMatch(/^tb1q/);
+      expect(taproot).toMatch(/^tb1p/);
+      expect(musig).toMatch(/^tb1p/);
+
+      // Deterministic regardless of input key order
+      const segwitReversed = DescriptorUtils.deriveFirstReceiveAddress(
+        { scriptType: 'wsh-sortedmulti', threshold: 2 },
+        [...records].reverse(),
+        'signet',
+      );
+      expect(segwitReversed).toBe(segwit);
+    });
+
+    it('should return null for custom policies, empty records, or invalid xpubs', () => {
+      expect(
+        DescriptorUtils.deriveFirstReceiveAddress({ scriptType: 'custom', threshold: 2 }, records, 'signet'),
+      ).toBeNull();
+      expect(
+        DescriptorUtils.deriveFirstReceiveAddress({ scriptType: 'wsh-sortedmulti', threshold: 2 }, [], 'signet'),
+      ).toBeNull();
+      expect(
+        DescriptorUtils.deriveFirstReceiveAddress(
+          { scriptType: 'wsh-sortedmulti', threshold: 1 },
+          [{ fingerprint: '11223344', derivationPath: "m/48'/1'/0'/2'", xpub: 'not-a-valid-tpub' }],
+          'signet',
+        ),
+      ).toBeNull();
+    });
+
+    it('should format a valid 4-line BIP-129 BSMS 1.0 export', () => {
+      const built = DescriptorUtils.buildCanonicalDescriptor(2, records, 'wsh-sortedmulti');
+      const firstAddr = DescriptorUtils.deriveFirstReceiveAddress(
+        { scriptType: 'wsh-sortedmulti', threshold: 2 },
+        records,
+        'signet',
+      )!;
+
+      const bsms = DescriptorUtils.toBsmsExport(built.canonicalDescriptor, firstAddr);
+      const lines = bsms.split('\n');
+
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toBe('BSMS 1.0');
+      expect(lines[1]).toContain('/**');
+      expect(lines[1]).not.toContain('#');
+      expect(lines[1]).not.toContain('<0;1>');
+      expect(lines[2]).toBe('/0/*,/1/*');
+      expect(lines[3]).toBe(firstAddr);
     });
   });
 });
