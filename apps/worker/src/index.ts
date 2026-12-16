@@ -249,7 +249,7 @@ app.use('/*', async (c, next) => {
 app.get('/api/health', (c) => {
     return c.json({
         status: 'healthy',
-        version: '4.2.5',
+        version: '5.0.0',
         timestamp: Date.now(),
     });
 });
