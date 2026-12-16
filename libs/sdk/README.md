@@ -2,7 +2,7 @@
 
 The official JavaScript/TypeScript SDK for **SigningRoom**.
 
-This SDK provides a robust, programmatic interface to create, manage, and participate in secure, ephemeral Bitcoin multi-signature and **MuSig2 (BIP-327 / BIP-373)** Taproot ceremonies. It handles end-to-end encryption, Zero-knowledge RBAC (server-enforced upload limits; policy delivered encrypted), WebSocket relay coordination, automatic session resumption, and PSBT (Partially Signed Bitcoin Transaction) nonce and signature aggregation automatically.
+This SDK provides a robust, programmatic interface to create, manage, and participate in secure, ephemeral Bitcoin **Descriptor Rooms (BIP-380 / BIP-129)** for remote multisig wallet setup, as well as **Multi-Signature** and **MuSig2 (BIP-327 / BIP-373)** Taproot signing ceremonies. It handles end-to-end encryption, Zero-knowledge RBAC (server-enforced upload limits; policy delivered encrypted), WebSocket relay coordination, automatic session resumption, canonical descriptor derivation, and PSBT nonce/signature aggregation automatically.
 
 ---
 
@@ -12,7 +12,6 @@ Install the package via npm:
 
 ```bash
 npm install @signing-room/sdk
-
 ```
 
 ---
@@ -21,7 +20,7 @@ npm install @signing-room/sdk
 
 Looking for a working implementation? Check out our **[signingroom-sdk-demo](https://github.com/scarlin90/signingroom/blob/main/libs/sdk/signingroom-sdk-demo)**.
 
-This repository provides complete, runnable TypeScript walkthroughs for both **Standard M-of-N Multisig (`index.ts`)** and **2-Round MuSig2 Taproot Keypath (`musig2-demo.ts`)** ceremonies—demonstrating room creation, granular RBAC enforcement, Round 1 nonce aggregation, Round 2 threshold signing, session resumption, and forensic offline audit verification.
+This repository provides complete, runnable TypeScript walkthroughs for **Descriptor Rooms (`descriptor-demo.ts`)**, **Standard M-of-N Multisig (`index.ts`)**, and **2-Round MuSig2 Taproot Keypath (`musig2-demo.ts`)** ceremonies—demonstrating room creation, granular RBAC enforcement, key-origin collection, canonical BIP-380 descriptor attestation, BSMS 1.0 backup export, Round 1 nonce aggregation, Round 2 threshold signing, session resumption, and forensic offline audit verification.
 
 ---
 
@@ -46,7 +45,7 @@ The SDK is built around the `SigningRoomClient`.
 
 A user can act as either:
 
-* **Coordinator** — administrative privileges, room management, capability generation, MuSig2 nonce aggregation, finalization, auditing
+* **Coordinator** — administrative privileges, room management, capability generation, descriptor publishing, MuSig2 nonce aggregation, finalization, auditing
 * **Guest** — cryptographically restricted access (e.g., Signer, Blind Signer, Auditor)
 
 Below is a complete lifecycle example demonstrating how to orchestrate a secure Bitcoin multi-signature signing ceremony.
@@ -89,14 +88,13 @@ console.log(`Admin Secret: ${session.encryptedAdminToken}`);
 
 // Set your display name
 await coordinator.setDisplayName('Treasury Manager');
-
 ```
 
 ---
 
 ## 2. Generating Capability-based RBAC Roles (Coordinator)
 
-The Coordinator can generate cryptographically secure, capability-restricted role tokens. The server stores role token hashes and enforces coarse constraints (e.g. nonce and signature uploads) without access to the encryption key. Fine-grained UI policies travel in an encrypted policy blob.
+The Coordinator can generate cryptographically secure, capability-restricted role tokens. The server stores role token hashes and enforces coarse constraints (e.g. nonce, key-origin, and signature uploads) without access to the encryption key. Fine-grained UI policies travel in an encrypted policy blob.
 
 ```javascript
 // Generate a Standard Signer Role
@@ -122,7 +120,6 @@ const auditorRole = await coordinator.generateAndRegisterRole({
 // Easily generate ready-to-click share links for frontend UIs
 const UI_APP_URL = '[https://signingroom.io](https://signingroom.io)';
 console.log(`Signer Link: ${coordinator.getRoomLink(UI_APP_URL, true, signerRole)}`);
-
 ```
 
 ---
@@ -153,7 +150,6 @@ await guest.setDisplayName('Alice (Hardware Wallet 1)');
 guest.onStateChange().subscribe((state) => {
   console.log(`Connected Participants: ${state.payload.connectedCount}`);
 });
-
 ```
 
 ---
@@ -174,7 +170,6 @@ await reconnectedGuest.joinRoom(session.roomId, session.encryptionKey, signerRol
 
 // The backend will safely strip the old dead socket, bind this new socket to the existing 
 // identity, and silently update the audit log with a clean "Session Reconnected" entry.
-
 ```
 
 ---
@@ -206,7 +201,6 @@ await coordinator.setAddressLabel(
 
 // Prevent any new participants from joining
 await coordinator.toggleLock(true);
-
 ```
 
 ---
@@ -242,7 +236,6 @@ const fingerprint = guest.extractFingerprintFromSignature(ALICE_SIGNED_PSBT);
 
 // Will automatically be rejected by the server if the guest's role restricts uploads
 await guest.uploadSignature(ALICE_SIGNED_PSBT, fingerprint);
-
 ```
 
 ---
@@ -279,7 +272,6 @@ coordinator
     await coordinator.closeRoom();
     coordinator.disconnect();
   });
-
 ```
 
 ---
@@ -364,12 +356,115 @@ coordinator
     console.log(`Finalized Taproot Keypath TX Hex: ${finalTx.hex}`);
     console.log(`TXID: ${finalTx.txId}`);
   });
-
 ```
 
 ---
 
-## 9. Independent Offline Auditing & License Verification
+## 9. Descriptor Rooms (Remote Multisig Wallet Setup)
+
+Descriptor Rooms allow distributed cosigners to privately exchange hardware wallet extended public keys (`xpub`/`tpub`), assemble a canonical **BIP-380** output descriptor, cross-check the derived `/0/0` first receive address on their hardware devices, cryptographically attest to the checksum, and export a **BIP-129 BSMS 1.0** backup.
+
+### Supported Script Types (`DescriptorScriptType`)
+
+* `'wsh-sortedmulti'` — Native SegWit (P2WSH) *(recommended default)*
+* `'sh-wsh-sortedmulti'` — Nested SegWit (P2SH-P2WSH)
+* `'sh-sortedmulti'` — Legacy (P2SH)
+* `'tr-sortedmulti_a'` — Taproot M-of-N (P2TR script-path)
+* `'tr-musig'` — Taproot MuSig2 N-of-N (P2TR key-path)
+* `'custom'` — Custom Miniscript or pre-built output descriptor
+
+### Descriptor Room Methods & Events
+
+| Method / Event | Type | Role | Description |
+| --- | --- | --- | --- |
+| `client.createDescriptorRoomAndJoin(network, name, initialDesc?, policy?)` | Method | Coordinator | Creates a new Descriptor Room and joins as Coordinator. |
+| `client.parseKeyOrigin(expr)` | Method | Any | Parses a BIP-380 key-origin expression (`[fp/path]xpub`) into a `KeyOriginRecord`. |
+| `client.parseKeyExport(rawInput, scriptType?)` | Method | Any | Parses a key-origin expression or hardware JSON keystore export, normalizing SLIP-132 keys. |
+| `client.uploadKeyOrigin(record)` | Method | Signer | Encrypts and uploads a cosigner's hardware key origin to the room. |
+| `client.buildCanonicalDescriptor(threshold?, scriptType?, records?)` | Method | Coordinator | Builds a canonical, checksummed BIP-380 descriptor (defaults to the room's policy and collected keys). |
+| `client.verifyDescriptorChecksum(descriptor?)` | Method | Any | Validates the 8-character BIP-380 checksum (defaults to the room's active descriptor). |
+| `client.publishDescriptor(descriptor, canonicalDescriptor?)` | Method | Coordinator | Publishes the candidate & canonical descriptor to the room (resets any prior attestations). |
+| `client.verifyKeyInDescriptor(record, descriptor?)` | Method | Signer | Verifies that a signer's key origin is present in the canonical descriptor with a valid checksum. |
+| `client.attestDescriptor(fp, checksum?, note?)` | Method | Signer | Submits an encrypted attestation confirming the signer verified the descriptor. |
+| `client.getFirstReceiveAddress()` | Method | Any | Derives the `/0/0` first receive address for hardware screen cross-checking. |
+| `client.getBsmsExport()` | Method | Any | Generates a plain-text **BIP-129 BSMS 1.0** wallet backup for the active descriptor room. |
+| `client.getExternalDescriptorExport(walletName?)` | Method | Any | Formats the external (`/0/*`) descriptor and named JSON export for air-gapped wallet import. |
+| `client.getDescriptorProgress()` | Method | Any | Returns `{ keyOriginsCount, attestationsCount, hasDescriptor, allAttested }`. |
+| `'KEY_ORIGIN_RECEIVED'` | Event | Any | Emitted when a cosigner uploads a key origin (`{ fingerprint, record, keyOriginsCount }`). |
+| `'DESCRIPTOR_PUBLISHED_DECRYPTED'` | Event | Any | Emitted when the Coordinator publishes or updates the canonical descriptor. |
+| `'DESCRIPTOR_ATTESTED'` | Event | Any | Emitted when a cosigner attests to the published descriptor (`{ fingerprint, attestation, attestationsCount }`). |
+
+> **Static Pre-Room Helpers:** `SigningRoomClient.validateDescriptor()`, `SigningRoomClient.extractKeyOrigins()`, `SigningRoomClient.addDescriptorChecksum()`, and `SigningRoomClient.formatKeyExpression()` are available as static methods for validating or inspecting descriptors before joining a room.
+
+### Complete Descriptor Room Lifecycle Example
+
+```javascript
+import { SigningRoomClient } from '@signing-room/sdk';
+
+// 1. Coordinator creates a 2-of-3 Native SegWit Descriptor Room
+const coordinator = new SigningRoomClient({ apiUrl: API_URL });
+
+const roomInfo = await coordinator.createDescriptorRoomAndJoin(
+  'signet',
+  'Treasury 2-of-3 SegWit Wallet Setup',
+  undefined,
+  { scriptType: 'wsh-sortedmulti', threshold: 2, totalCosigners: 3 },
+);
+
+const signerRole = await coordinator.generateAndRegisterRole({
+  canContribute: true,
+  canExportPayload: true,
+  canExportAudit: false,
+  canViewDetails: true,
+  canViewSigners: true,
+  canShareSession: false,
+});
+
+// 2. Monitor incoming key origins and attestations
+coordinator.onEvent('KEY_ORIGIN_RECEIVED').subscribe(({ payload }) => {
+  console.log(`Key origin received from ${payload.fingerprint} (${payload.keyOriginsCount}/3)`);
+});
+
+coordinator.onEvent('DESCRIPTOR_ATTESTED').subscribe(({ payload }) => {
+  console.log(`Attestation recorded for ${payload.fingerprint} (#${payload.attestation.canonicalChecksum})`);
+});
+
+// 3. Cosigners join, parse their BIP-380 key-origin expressions, and upload
+const alice = new SigningRoomClient({ apiUrl: API_URL });
+await alice.joinRoom(roomInfo.roomId, roomInfo.encryptionKey, signerRole);
+
+const aliceRecord = alice.parseKeyOrigin(ALICE_KEY_EXPR);
+await alice.uploadKeyOrigin({ ...aliceRecord, label: 'Alice Coldcard' });
+// ... Bob and Charlie upload their key origins the same way ...
+
+// 4. Coordinator builds, verifies, and publishes the canonical BIP-380 descriptor
+const built = coordinator.buildCanonicalDescriptor();
+const isValid = coordinator.verifyDescriptorChecksum(built.canonicalDescriptor);
+console.log(`Published #${built.checksum} (Valid: ${isValid})`);
+
+await coordinator.publishDescriptor(built.descriptor, built.canonicalDescriptor);
+
+// 5. Each cosigner verifies their own key in the canonical descriptor and attests
+if (!alice.verifyKeyInDescriptor(aliceRecord)) {
+  throw new Error('Local descriptor verification failed!');
+}
+await alice.attestDescriptor(aliceRecord.fingerprint, undefined, 'Verified on Coldcard');
+// ... Bob and Charlie verify and attest ...
+
+// 6. Cross-check /0/0 first receive address & export BIP-129 BSMS 1.0 backup
+console.log('First Receive Address (/0/0):', coordinator.getFirstReceiveAddress());
+console.log('BSMS 1.0 Backup:\n', coordinator.getBsmsExport());
+console.log('Progress:', coordinator.getDescriptorProgress());
+
+// 7. Export audit trail and close room
+const auditCsv = coordinator.getAuditLogCsv();
+await coordinator.closeRoom();
+coordinator.disconnect();
+```
+
+---
+
+## 10. Independent Offline Auditing & License Verification
 
 A true Zero-Trust architecture means external auditors can independently verify the cryptographic math and software provenance *after* the infrastructure is destroyed. The SDK provides static methods to verify the transaction history and infrastructure licensing using nothing but the exported CSV file.
 
@@ -393,7 +488,6 @@ const offlineResult = await SigningRoomClient.verifyOfflineIntegrity(
 
 console.log(`Computed Anchor: ${offlineResult.anchor}`);
 console.log(`Cryptographic Match: ${offlineResult.isValid ? 'PASSED' : 'FAILED'}`);
-
 ```
 
 ### B. Verify Infrastructure Provenance (Enterprise License)
@@ -418,12 +512,11 @@ if (rawToken) {
   const info = SigningRoomClient.inspectLicenseToken(rawToken);
   console.log(`Optimistic Expiry Check: ${info.isExpired ? 'Expired' : 'Valid'}`);
 }
-
 ```
 
 ---
 
-## 10. Coordinator Role Recovery
+## 11. Coordinator Role Recovery
 
 If the Coordinator disconnects or closes their browser, they can reclaim administrative privileges using the encrypted admin token returned during room creation.
 
@@ -436,7 +529,6 @@ await recoveryClient.joinRoom(session.roomId, session.encryptionKey);
 
 // Recover Coordinator privileges
 await recoveryClient.claimCoordinator(session.encryptedAdminToken);
-
 ```
 
 ---
@@ -453,5 +545,3 @@ await recoveryClient.claimCoordinator(session.encryptedAdminToken);
 Distributed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
 
 If you modify this code and run it over a network, you must release your source code. See `LICENSE` for more information.
-
-```
