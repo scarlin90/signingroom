@@ -1363,4 +1363,188 @@ describe('SigningRoomClient', () => {
       expect(RoomAuditor.getDescriptorCsvData).toHaveBeenCalledWith(descState);
     });
   });
+
+   describe('Descriptor Utility Wrappers', () => {
+    const keyExpr1 =
+      "[e9787f86/48'/1'/0'/2']tpubDF623xUaFUQiZyxPrDxKVUezkmNbm6RZBKdkHZpA1oe3ntFhDX3mdxJQnduhpeJGXpE7TFMwm3kyAx3nbjbb1myQTbtc6TnMKZYNwgDycRy";
+    const keyExpr2 =
+      "[2cb5e3b5/48'/1'/0'/2']tpubDDxUpyvdCNDA2kzQGDu11QDBtNpwvFv79Mb82n8MfkJkS8iwT7hRDtQfK2877x2ZHLwDpcM2yAC3VSybRXLHrdaLFsNj4pCgaxJcCeYpMCM";
+
+    it('should parse key origins and key exports with explicit or state-derived scriptType', async () => {
+      const parsed1 = client.parseKeyOrigin(keyExpr1);
+      expect(parsed1?.fingerprint).toBe('e9787f86');
+      expect(client.parseKeyOrigin('invalid-key')).toBeNull();
+
+      // Explicit scriptType
+      const exportedExplicit = await client.parseKeyExport(keyExpr1, 'wsh-sortedmulti');
+      expect(exportedExplicit?.fingerprint).toBe('e9787f86');
+
+      // Fallback to room state descriptorPolicy.scriptType
+      client.store.set({
+        roomType: 'descriptor',
+        descriptorPolicy: { scriptType: 'wsh-sortedmulti', threshold: 2, totalCosigners: 2 },
+      } as any);
+      const exportedFromState = await client.parseKeyExport(keyExpr2);
+      expect(exportedFromState?.fingerprint).toBe('2cb5e3b5');
+    });
+
+    it('should build canonical descriptors using explicit args, room policy defaults, and tr-musig N-of-N', () => {
+      const rec1 = client.parseKeyOrigin(keyExpr1)!;
+      const rec2 = client.parseKeyOrigin(keyExpr2)!;
+
+      // Explicit arguments
+      const explicitBuilt = client.buildCanonicalDescriptor(2, 'sh-sortedmulti', [rec1, rec2]);
+      expect(explicitBuilt.canonicalDescriptor).toMatch(/^sh\(sortedmulti\(2,.*\)#[a-z0-9]{8}$/);
+
+      // Room policy defaults (wsh-sortedmulti)
+      client.store.set({
+        roomType: 'descriptor',
+        descriptorPolicy: { scriptType: 'wsh-sortedmulti', threshold: 2, totalCosigners: 2 },
+        keyOrigins: { [rec1.fingerprint]: rec1, [rec2.fingerprint]: rec2 },
+      } as any);
+      const fromState = client.buildCanonicalDescriptor();
+      expect(fromState.canonicalDescriptor).toMatch(/^wsh\(sortedmulti\(2,.*\)#[a-z0-9]{8}$/);
+
+      // Room policy tr-musig (threshold defaults to records.length)
+      client.store.set({
+        roomType: 'descriptor',
+        descriptorPolicy: { scriptType: 'tr-musig', threshold: 1, totalCosigners: 2 },
+        keyOrigins: { [rec1.fingerprint]: rec1, [rec2.fingerprint]: rec2 },
+      } as any);
+      const musigBuilt = client.buildCanonicalDescriptor();
+      expect(musigBuilt.canonicalDescriptor).toMatch(/^tr\(musig\(.*\)#[a-z0-9]{8}$/);
+
+      // Custom/missing policy fallback to wsh-sortedmulti and threshold 2
+      client.store.set({
+        roomType: 'descriptor',
+        descriptorPolicy: { scriptType: 'custom', threshold: 0, totalCosigners: 2 },
+        keyOrigins: { [rec1.fingerprint]: rec1, [rec2.fingerprint]: rec2 },
+      } as any);
+      const fallbackBuilt = client.buildCanonicalDescriptor();
+      expect(fallbackBuilt.canonicalDescriptor).toMatch(/^wsh\(sortedmulti\(2,.*\)#[a-z0-9]{8}$/);
+    });
+
+    it('should verify descriptor checksums and key membership against explicit or active room descriptors', () => {
+      const rec1 = client.parseKeyOrigin(keyExpr1)!;
+      const rec2 = client.parseKeyOrigin(keyExpr2)!;
+      const built = client.buildCanonicalDescriptor(2, 'wsh-sortedmulti', [rec1, rec2]);
+
+      // Empty state returns false
+      client.store.set(null);
+      expect(client.verifyDescriptorChecksum()).toBe(false);
+      expect(client.verifyKeyInDescriptor(rec1)).toBe(false);
+
+      // Explicit descriptor
+      expect(client.verifyDescriptorChecksum(built.canonicalDescriptor)).toBe(true);
+      expect(client.verifyKeyInDescriptor(rec1, built.canonicalDescriptor)).toBe(true);
+
+      // Active canonicalDescriptor from room state
+      client.store.set({
+        roomType: 'descriptor',
+        canonicalDescriptor: built.canonicalDescriptor,
+      } as any);
+      expect(client.verifyDescriptorChecksum()).toBe(true);
+      expect(client.verifyKeyInDescriptor(rec2)).toBe(true);
+
+      // Fallback to state.descriptor when canonicalDescriptor is absent
+      client.store.set({
+        roomType: 'descriptor',
+        descriptor: built.canonicalDescriptor,
+      } as any);
+      expect(client.verifyDescriptorChecksum()).toBe(true);
+      expect(client.verifyKeyInDescriptor(rec1)).toBe(true);
+    });
+
+    it('should derive first receive address (/0/0) and BSMS export across valid and guard branches', () => {
+      const rec1 = client.parseKeyOrigin(keyExpr1)!;
+      const rec2 = client.parseKeyOrigin(keyExpr2)!;
+      const built = client.buildCanonicalDescriptor(2, 'wsh-sortedmulti', [rec1, rec2]);
+
+      // Null state
+      client.store.set(null);
+      expect(client.getFirstReceiveAddress()).toBeNull();
+      expect(client.getBsmsExport()).toBeNull();
+
+      // Custom policy or missing keys -> null
+      client.store.set({
+        roomType: 'descriptor',
+        canonicalDescriptor: built.canonicalDescriptor,
+        descriptorPolicy: { scriptType: 'custom', threshold: 0, totalCosigners: 2 },
+        keyOrigins: { [rec1.fingerprint]: rec1 },
+      } as any);
+      expect(client.getFirstReceiveAddress()).toBeNull();
+      expect(client.getBsmsExport()).toBeNull();
+
+      // Valid Signet room state
+      client.store.set({
+        roomType: 'descriptor',
+        network: 'signet',
+        canonicalDescriptor: built.canonicalDescriptor,
+        descriptorPolicy: { scriptType: 'wsh-sortedmulti', threshold: 2, totalCosigners: 2 },
+        keyOrigins: { [rec1.fingerprint]: rec1, [rec2.fingerprint]: rec2 },
+      } as any);
+
+      const firstAddr = client.getFirstReceiveAddress();
+      expect(firstAddr).toMatch(/^tb1q[0-9a-z]{38,58}$/);
+
+      const bsms = client.getBsmsExport();
+      expect(bsms).toContain('BSMS 1.0');
+      expect(bsms).toContain(firstAddr!);
+
+      // Fallback to state.descriptor and default 'bitcoin' network when network is omitted
+      client.store.set({
+        roomType: 'descriptor',
+        descriptor: built.canonicalDescriptor,
+        descriptorPolicy: { scriptType: 'wsh-sortedmulti', threshold: 2, totalCosigners: 2 },
+        keyOrigins: { [rec1.fingerprint]: rec1, [rec2.fingerprint]: rec2 },
+      } as any);
+      expect(client.getFirstReceiveAddress()).toBeNull(); // tpub on default mainnet returns null
+    });
+
+    it('should expose static descriptor helpers and instance checksum/external export wrappers', () => {
+      const rec1 = client.parseKeyOrigin(keyExpr1)!;
+      const rec2 = client.parseKeyOrigin(keyExpr2)!;
+      const built = client.buildCanonicalDescriptor(2, 'wsh-sortedmulti', [rec1, rec2]);
+
+      // Static helpers
+      const validation = SigningRoomClient.validateDescriptor(built.canonicalDescriptor);
+      expect(validation.valid).toBe(true);
+      expect(SigningRoomClient.extractKeyOrigins(built.canonicalDescriptor)).toHaveLength(2);
+      expect(SigningRoomClient.addDescriptorChecksum(built.descriptor)).toBe(
+        built.canonicalDescriptor,
+      );
+      expect(SigningRoomClient.formatKeyExpression(rec1)).toContain('/<0;1>/*');
+      expect(SigningRoomClient.formatKeyExpression(rec1, false)).toContain('/0/*');
+
+      // getDescriptorChecksum: null state, explicit valid, active state, and invalid catch branch
+      client.store.set(null);
+      expect(client.getDescriptorChecksum()).toBeNull();
+      expect(client.getDescriptorChecksum(built.canonicalDescriptor)).toBe(built.checksum);
+      expect(client.getDescriptorChecksum('invalid\u0000descriptor')).toBeNull();
+
+      // getExternalDescriptorExport: null state, explicit walletName, roomName, and default fallback
+      expect(client.getExternalDescriptorExport()).toBeNull();
+
+      client.store.set({
+        roomType: 'descriptor',
+        roomName: 'Treasury Vault',
+        canonicalDescriptor: built.canonicalDescriptor,
+      } as any);
+      expect(client.getDescriptorChecksum()).toBe(built.checksum);
+
+      const extDefault = client.getExternalDescriptorExport();
+      expect(extDefault?.externalDescriptor).toContain('/0/*');
+      expect(extDefault?.namedJson).toContain('Treasury Vault');
+
+      const extCustom = client.getExternalDescriptorExport('Custom Wallet');
+      expect(extCustom?.namedJson).toContain('Custom Wallet');
+
+      client.store.set({
+        roomType: 'descriptor',
+        descriptor: built.canonicalDescriptor,
+      } as any);
+      const extFallbackName = client.getExternalDescriptorExport();
+      expect(extFallbackName?.namedJson).toContain('SigningRoom');
+    });
+  });
 });

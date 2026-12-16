@@ -2,7 +2,7 @@ import { EncryptionEngine } from './crypto/encryption-engine';
 import { RelayClient } from './relay/relay-client';
 import { RoomStateStore, RoomState } from './relay/room-state-store';
 import { RoomFactory, RoomCreationPayload } from './relay/room-factory';
-import { RoleConstraints, RoomEvent, RoomEventType, KeyOriginRecord, DescriptorAttestationRecord, DescriptorPolicy } from './types/client-events';
+import { RoleConstraints, RoomEvent, RoomEventType, KeyOriginRecord, DescriptorAttestationRecord, DescriptorPolicy, DescriptorScriptType } from './types/client-events';
 import { AuditLogOptions, RoomAuditor } from './bitcoin/room-auditor';
 import { PsbtUtils, TxDetails, SignerStatus } from './bitcoin/psbt-utils';
 import { DescriptorUtils } from './bitcoin/descriptor-utils';
@@ -1245,6 +1245,140 @@ export class SigningRoomClient {
     if (code === 4001) return 'ROOM_FULL';
     if (code === 1006) return 'AUTH_FAILED';
     return 'UNKNOWN';
+  }
+
+  /**
+   * Parses a BIP-380 key-origin expression (`[fp/path]xpub`) into a KeyOriginRecord.
+   */
+  public parseKeyOrigin(input: string): KeyOriginRecord | null {
+    return DescriptorUtils.parseKeyOrigin(input);
+  }
+
+  /**
+   * Parses a key-origin expression or JSON keystore export, normalizing SLIP-132 keys.
+   */
+  public parseKeyExport(
+    rawInput: string,
+    scriptType?: DescriptorScriptType | 'custom',
+  ): Promise<KeyOriginRecord | null> {
+    const targetType = scriptType ?? this.getRoomState()?.descriptorPolicy?.scriptType;
+    return DescriptorUtils.parseKeyExport(rawInput, targetType);
+  }
+
+  /**
+   * Builds a canonical, checksummed multisig descriptor.
+   * Defaults to the room's collected key origins and configured policy if omitted.
+   */
+  public buildCanonicalDescriptor(
+    threshold?: number,
+    scriptType?: DescriptorScriptType,
+    records?: KeyOriginRecord[],
+  ): { descriptor: string; canonicalDescriptor: string; checksum: string } {
+    const state = this.getRoomState();
+    const policy = state?.descriptorPolicy;
+    const targetRecords = records ?? Object.values(state?.keyOrigins || {});
+    const targetScript: DescriptorScriptType =
+      scriptType ??
+      (policy?.scriptType && policy.scriptType !== 'custom'
+        ? policy.scriptType
+        : 'wsh-sortedmulti');
+    const targetThreshold =
+      threshold ?? (targetScript === 'tr-musig' ? targetRecords.length : policy?.threshold || 2);
+
+    return DescriptorUtils.buildCanonicalDescriptor(targetThreshold, targetRecords, targetScript);
+  }
+
+  /**
+   * Validates the BIP-380 checksum of a descriptor (defaults to the room's active descriptor).
+   */
+  public verifyDescriptorChecksum(descriptor?: string): boolean {
+    const target =
+      descriptor ?? this.getRoomState()?.canonicalDescriptor ?? this.getRoomState()?.descriptor;
+    if (!target) return false;
+    return DescriptorUtils.verifyChecksum(target);
+  }
+
+  /**
+   * Verifies that a signer's key origin is present in the descriptor with a valid checksum.
+   * Defaults to the room's active canonical descriptor if omitted.
+   */
+  public verifyKeyInDescriptor(record: KeyOriginRecord, descriptor?: string): boolean {
+    const target =
+      descriptor ?? this.getRoomState()?.canonicalDescriptor ?? this.getRoomState()?.descriptor;
+    if (!target) return false;
+    return DescriptorUtils.verifyKeyInDescriptor(target, record);
+  }
+
+  /**
+   * Derives the `/0/0` first receive address for the active descriptor room,
+   * or returns `null` if the descriptor is unpublished, custom, or invalid.
+   */
+  public getFirstReceiveAddress(): string | null {
+    const state = this.store.getState();
+    if (!state) return null;
+
+    const desc = state.canonicalDescriptor || state.descriptor;
+    const policy = state.descriptorPolicy;
+    const keys = Object.values(state.keyOrigins || {});
+
+    if (!desc || !policy || policy.scriptType === 'custom' || keys.length === 0) {
+      return null;
+    }
+
+    return DescriptorUtils.deriveFirstReceiveAddress(
+      policy,
+      keys,
+      state.network || 'bitcoin',
+    );
+  }
+
+  /**
+   * Builds a BIP-129 BSMS 1.0 plain-text backup for the active descriptor room.
+   */
+  public getBsmsExport(): string | null {
+    const state = this.store.getState();
+    if (!state) return null;
+    
+    const desc = state.canonicalDescriptor || state.descriptor;
+    const firstAddr = this.getFirstReceiveAddress();
+    if (!desc || !firstAddr) return null;
+    return DescriptorUtils.toBsmsExport(desc, firstAddr);
+  }
+
+  public static validateDescriptor(input: string) {
+    return DescriptorUtils.validateDescriptor(input);
+  }
+
+  public static extractKeyOrigins(descriptor: string): KeyOriginRecord[] {
+    return DescriptorUtils.extractKeyOrigins(descriptor);
+  }
+
+  public static addDescriptorChecksum(descriptor: string): string {
+    return DescriptorUtils.addChecksum(descriptor);
+  }
+
+  public static formatKeyExpression(record: KeyOriginRecord, multipath = true): string {
+    return DescriptorUtils.formatKeyExpression(record, multipath);
+  }
+
+  public getDescriptorChecksum(descriptor?: string): string | null {
+    const target =
+      descriptor ?? this.getRoomState()?.canonicalDescriptor ?? this.getRoomState()?.descriptor;
+    if (!target) return null;
+    try {
+      return DescriptorUtils.getChecksum(target);
+    } catch {
+      return null;
+    }
+  }
+
+  public getExternalDescriptorExport(
+    walletName?: string,
+  ): { externalDescriptor: string; namedJson: string } | null {
+    const state = this.getRoomState();
+    const desc = state?.canonicalDescriptor || state?.descriptor;
+    if (!desc) return null;
+    return DescriptorUtils.toExternalDescriptorExport(desc, walletName || state?.roomName || 'SigningRoom');
   }
 
   /**

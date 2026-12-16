@@ -67,6 +67,20 @@ describe('DescriptorRoomViewComponent', () => {
       publishDescriptor: vi.fn().mockResolvedValue(undefined),
       attestDescriptor: vi.fn().mockResolvedValue(undefined),
       uploadKeyOrigin: vi.fn().mockResolvedValue(undefined),
+      firstReceiveAddress: signal<string | null>(null),
+      getBsmsExport: vi.fn().mockReturnValue(null),
+      getDescriptorChecksum: vi.fn((desc?: string) =>
+        desc ? DescriptorUtils.getChecksum(desc) : null,
+      ),
+      buildCanonicalDescriptor: vi.fn((threshold: number, scriptType: any, records: any) =>
+        DescriptorUtils.buildCanonicalDescriptor(threshold, records, scriptType),
+      ),
+      verifyKeyInDescriptor: vi.fn((record: any, desc?: string) =>
+        desc ? DescriptorUtils.verifyKeyInDescriptor(desc, record) : false,
+      ),
+      parseKeyExport: vi.fn((rawText: string, scriptType?: any) =>
+        DescriptorUtils.parseKeyExport(rawText, scriptType),
+      ),
     };
 
     mockConfigService = {
@@ -403,14 +417,16 @@ describe('DescriptorRoomViewComponent', () => {
       window.URL.revokeObjectURL = revokeUrlSpy;
 
       const mockAddr = 'tb1qmockfirstreceiveaddress000000000000000000';
-      vi.spyOn(DescriptorUtils, 'deriveFirstReceiveAddress').mockReturnValue(mockAddr);
-
       const built = DescriptorUtils.buildCanonicalDescriptor(2, [keyA, keyB], 'wsh-sortedmulti');
       mockSocket.roomState.set({
         ...mockSocket.roomState(),
         canonicalDescriptor: built.canonicalDescriptor,
       });
       mockSocket.keyOrigins.set([keyA, keyB]);
+      mockSocket.firstReceiveAddress.set(mockAddr);
+      mockSocket.getBsmsExport.mockReturnValue(
+        DescriptorUtils.toBsmsExport(built.canonicalDescriptor, mockAddr),
+      );
 
       expect(component.firstReceiveAddress()).toBe(mockAddr);
 
@@ -427,8 +443,8 @@ describe('DescriptorRoomViewComponent', () => {
       expect(revokeUrlSpy).toHaveBeenCalledWith('blob:mock-bsms-url');
       expect(mockDispatcher.emitDownloadTriggered).toHaveBeenCalledWith('descriptor');
 
-      // Custom mode returns null and skips BSMS download
-      mockSocket.descriptorPolicy.set({ scriptType: 'custom' });
+      // When firstReceiveAddress is null (e.g. custom mode)
+      mockSocket.firstReceiveAddress.set(null);
       expect(component.firstReceiveAddress()).toBeNull();
 
       vi.useRealTimers();

@@ -45,7 +45,8 @@ export interface DataCopiedPayload {
     | 'final-hex'
     | 'tx-id'
     | 'canonical-descriptor'
-    | 'key-xpub';
+    | 'key-xpub'
+    | 'first-receive-address';
 }
 
 export interface DownloadTriggeredPayload {

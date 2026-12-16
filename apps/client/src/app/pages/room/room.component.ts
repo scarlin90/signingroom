@@ -66,7 +66,7 @@ import { UrService } from '../../services/ur/ur.service';
 import { base64, hex } from '@scure/base';
 import { WidgetDispatcherService } from '../../services/widget-dispatcher/widget-dispatcher.service';
 import { PrivacySection } from '../../models/widget-events.model';
-import { EncryptionEngine, TxDerivationInfo, PsbtUtils, DescriptorUtils } from '@signing-room/sdk';
+import { EncryptionEngine, TxDerivationInfo, PsbtUtils } from '@signing-room/sdk';
 import { ConfigService } from '../../services/config/config.service';
 import { DescriptorRoomViewComponent } from '../../components/descriptor-room-view/descriptor-room-view.component';
 import {
@@ -538,7 +538,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       if (!canonical) return;
 
       const policy = this.socket.descriptorPolicy();
-      const checksum = DescriptorUtils.getChecksum(canonical);
+      const checksum = this.socket.getDescriptorChecksum(canonical) || '';
 
       if (this.lastEmittedVerifiedChecksum !== checksum) {
         this.lastEmittedVerifiedChecksum = null;
@@ -591,7 +591,7 @@ export class RoomComponent implements OnInit, OnDestroy {
         return;
       }
 
-      const checksum = DescriptorUtils.getChecksum(canonical);
+      const checksum = this.socket.getDescriptorChecksum(canonical) || '';
       if (this.lastEmittedVerifiedChecksum === checksum) return;
       this.lastEmittedVerifiedChecksum = checksum;
 
@@ -1720,8 +1720,8 @@ export class RoomComponent implements OnInit, OnDestroy {
 
         const isExternal = this.descriptorQrTarget() === 'external-json';
         const payload = isExternal
-          ? DescriptorUtils.toExternalDescriptorExport(desc, state?.roomName || 'SigningRoom')
-              .externalDescriptor
+          ? this.socket.getExternalDescriptorExport(state?.roomName || 'SigningRoom')
+              ?.externalDescriptor || desc
           : desc;
 
         if (this.exportFormat() === 'bbqr') {

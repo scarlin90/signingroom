@@ -11,8 +11,8 @@ import {
   PsbtUtils,
   PsbtAnalysis,
   EncryptionEngine,
-  DescriptorUtils,
   DescriptorScriptType,
+  SigningRoomClient
 } from '@signing-room/sdk';
 import { ConfigService } from '../../services/config/config.service';
 
@@ -125,11 +125,11 @@ export class CreateComponent implements OnInit {
   public customDescriptorPreview = computed(() => {
     const raw = this.customDescriptorInput().trim();
     if (!raw) return null;
-    const validation = DescriptorUtils.validateDescriptor(raw);
+    const validation = SigningRoomClient.validateDescriptor(raw);
     if (!validation.valid) {
       return { valid: false as const, error: validation.error || 'Invalid descriptor.' };
     }
-    const keys = DescriptorUtils.extractKeyOrigins(raw);
+    const keys = SigningRoomClient.extractKeyOrigins(raw);
     if (keys.length === 0) {
       return {
         valid: false as const,
@@ -356,7 +356,7 @@ export class CreateComponent implements OnInit {
         );
         return;
       }
-      initialDescriptor = DescriptorUtils.addChecksum(this.customDescriptorInput().trim());
+      initialDescriptor = SigningRoomClient.addDescriptorChecksum(this.customDescriptorInput().trim());
       total = preview.cosignerCount;
       threshold = 0;
     }
@@ -484,7 +484,7 @@ export class CreateComponent implements OnInit {
     const raw = this.customDescriptorInput().trim();
     if (!raw || !this.isCustomMode()) return null;
 
-    const keys = DescriptorUtils.extractKeyOrigins(raw);
+    const keys = SigningRoomClient.extractKeyOrigins(raw);
     if (keys.length === 0) return null;
 
     const hasTestnetKey = keys.some((k) => /^[tuvUV]pub/.test(k.xpub));

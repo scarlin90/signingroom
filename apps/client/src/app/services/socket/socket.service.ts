@@ -15,8 +15,8 @@ import {
   AuditLogOptions,
   RoleConstraints,
   KeyOriginRecord,
-  DescriptorUtils,
   DescriptorPolicy,
+  DescriptorScriptType
 } from '@signing-room/sdk';
 import { SDKClientFactoryService } from '../sdk-client-factory/sdk-client-factory.service';
 import { Subject } from 'rxjs';
@@ -59,7 +59,7 @@ export class SocketService {
     const activeDesc = state.canonicalDescriptor || state.descriptor;
 
     if (activeDesc) {
-      for (const rec of DescriptorUtils.extractKeyOrigins(activeDesc)) {
+      for (const rec of SigningRoomClient.extractKeyOrigins(activeDesc)) {
         merged.set(rec.fingerprint, rec);
       }
     }
@@ -75,6 +75,15 @@ export class SocketService {
     this.roomState(); // track signal dependency
     return this.sdk.getDescriptorProgress();
   });
+
+  public readonly firstReceiveAddress = computed(() => {
+    this.roomState();
+    return this.sdk?.getFirstReceiveAddress() ?? null;
+  });
+
+  public getBsmsExport(): string | null {
+    return this.sdk?.getBsmsExport() ?? null;
+  }
 
   constructor(
     @Inject(PLATFORM_ID) private platformId: Object,
@@ -458,6 +467,35 @@ export class SocketService {
       initialDescriptor,
       descriptorPolicy,
     );
+  }
+
+  public getDescriptorChecksum(descriptor?: string): string | null {
+    return this.sdk?.getDescriptorChecksum(descriptor) ?? null;
+  }
+
+  public buildCanonicalDescriptor(
+    threshold?: number,
+    scriptType?: DescriptorScriptType,
+    records?: KeyOriginRecord[],
+  ) {
+    if (!this.sdk) throw new Error('Client not initialized');
+    return this.sdk.buildCanonicalDescriptor(threshold, scriptType, records);
+  }
+
+  public verifyKeyInDescriptor(record: KeyOriginRecord, descriptor?: string): boolean {
+    return this.sdk?.verifyKeyInDescriptor(record, descriptor) ?? false;
+  }
+
+  public parseKeyExport(
+    rawText: string,
+    scriptType?: DescriptorScriptType | 'custom',
+  ): Promise<KeyOriginRecord | null> {
+    if (!this.sdk) return Promise.resolve(null);
+    return this.sdk.parseKeyExport(rawText, scriptType);
+  }
+
+  public getExternalDescriptorExport(walletName?: string) {
+    return this.sdk?.getExternalDescriptorExport(walletName) ?? null;
   }
 
   public async uploadKeyOrigin(record: KeyOriginRecord) {

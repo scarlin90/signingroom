@@ -155,6 +155,25 @@ describe('RoomComponent - Setup & Lifecycle', () => {
       publishDescriptor: vi.fn().mockResolvedValue(undefined),
       attestDescriptor: vi.fn().mockResolvedValue(undefined),
       uploadKeyOrigin: vi.fn().mockResolvedValue(undefined),
+      firstReceiveAddress: signal<string | null>(null),
+      getBsmsExport: vi.fn().mockReturnValue(null),
+      getDescriptorChecksum: vi.fn((desc?: string) => {
+        const target =
+          desc ??
+          mockSocketService.roomState()?.canonicalDescriptor ??
+          mockSocketService.roomState()?.descriptor;
+        return target ? DescriptorUtils.getChecksum(target) : null;
+      }),
+      getExternalDescriptorExport: vi.fn((walletName?: string) => {
+        const state = mockSocketService.roomState();
+        const desc = state?.canonicalDescriptor || state?.descriptor;
+        return desc
+          ? DescriptorUtils.toExternalDescriptorExport(
+              desc,
+              walletName || state?.roomName || 'SigningRoom',
+            )
+          : null;
+      }),
     };
 
     mockEncryptionEngine = {

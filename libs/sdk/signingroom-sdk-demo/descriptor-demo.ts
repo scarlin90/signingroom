@@ -1,6 +1,6 @@
 import * as readline from 'readline';
-import { SigningRoomClient, DescriptorUtils } from '@signing-room/sdk';
-import type { DescriptorScriptType, KeyOriginRecord } from '@signing-room/sdk';
+import { SigningRoomClient } from '@signing-room/sdk';
+import type { DescriptorScriptType } from '@signing-room/sdk';
 
 const API_URL = 'http://localhost:8080';
 const UI_APP_URL = 'http://localhost:8080';
@@ -8,13 +8,24 @@ const UI_APP_URL = 'http://localhost:8080';
 const COMMUNITY_TOKEN =
   'srl_0DGPSeBK6w99XjmrwvdFBbfIC6XH-_czfymlxEgguusg5mb9tpEmNfuPBZdNSittYGuQiei1jvD67XKdxUYuVkdCgQEBAwAAAAAAAAAAAAAAAaFTwDzFASoeU2lnbmluZyBSb29tIENvbW11bml0eSBFZGl0aW9uAAAA';
 
-// Sample Signet/Testnet key-origin expressions (BIP-48 / BIP-86 style)
+// Available DescriptorScriptType options:
+// - 'wsh-sortedmulti'    : Native SegWit (P2WSH) — recommended default
+// - 'sh-wsh-sortedmulti' : Nested SegWit (P2SH-P2WSH)
+// - 'sh-sortedmulti'     : Legacy (P2SH)
+// - 'tr-sortedmulti_a'   : Taproot M-of-N (P2TR script-path)
+// - 'tr-musig'           : Taproot MuSig2 N-of-N (P2TR key-path)
+// - 'custom'             : Custom Miniscript / pre-built descriptor
+const SCRIPT_TYPE: DescriptorScriptType = 'wsh-sortedmulti';
+const THRESHOLD = 2;
+const TOTAL_COSIGNERS = 3;
+
+// Sample Signet/Testnet key-origin expressions (BIP-48)
 const ALICE_KEY_EXPR =
-  "[a1b2c3d4/48h/1h/0h/2h]tpubDF2rnouQaaYrXF4noGTv6rQYmx87cQ4GrUdhpvXkhtChwQPbdGTi8GA88NUaSrwZBwNsAWCbgCqAHiLuvccaJQwyKSQSXBTspJJzmWvZUPh";
+  "[e9787f86/48'/1'/0'/2']tpubDF623xUaFUQiZyxPrDxKVUezkmNbm6RZBKdkHZpA1oe3ntFhDX3mdxJQnduhpeJGXpE7TFMwm3kyAx3nbjbb1myQTbtc6TnMKZYNwgDycRy";
 const BOB_KEY_EXPR =
-  "[b2c3d4e5/48h/1h/0h/2h]tpubDFH9dgzveyD8zTbPUFuVYgvHouyN2nUbCRsxJiFXk8vF4m24G4mS6tK4M3aF3yP8qW1zR7xN5vT9cB2kL6pQ8wE3rD1fG4hJ7kM9nP2qR5s";
+  "[2cb5e3b5/48'/1'/0'/2']tpubDDxUpyvdCNDA2kzQGDu11QDBtNpwvFv79Mb82n8MfkJkS8iwT7hRDtQfK2877x2ZHLwDpcM2yAC3VSybRXLHrdaLFsNj4pCgaxJcCeYpMCM";
 const CHARLIE_KEY_EXPR =
-  "[c3d4e5f6/48h/1h/0h/2h]tpubDG11k3m8v2p9x7q4r6s8t0w2y4z6a8c0e2g4i6k8m0o2q4s6u8w0y2a4c6e8g0i2k4m6o8q0s2u4w6y8a0c2e4g6i8k0m2o4q6s8u0w2y4a";
+  "[8077c37f/48'/1'/0'/2']tpubDFgs6oRUXg6GACmxxKsNni9DY8oYysAuHWkzaRsJzXEcMnA8mbnkd6dLWmRXycYQLEMejya8xDZaNTbfeVrWMK2Hid37TwyJQY7fsJhrocV";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -36,7 +47,7 @@ const printHeader = (title: string) => {
 
 async function runDescriptorDemo() {
   console.clear();
-  printHeader('Signing Room SDK - Descriptor Room (Multisig Wallet Setup) Demo');
+  printHeader('Signing Room SDK - Descriptor Room (2-of-3 Native SegWit) Demo');
   console.log(`Target Relayer API: ${API_URL}`);
 
   // ==========================================
@@ -52,7 +63,9 @@ async function runDescriptorDemo() {
 
   const roomInfo = await coordinatorClient.createDescriptorRoomAndJoin(
     'signet',
-    'Treasury 2-of-3 Wallet Setup',
+    'Treasury 2-of-3 SegWit Wallet Setup',
+    undefined,
+    { scriptType: SCRIPT_TYPE, threshold: THRESHOLD, totalCosigners: TOTAL_COSIGNERS },
   );
 
   console.log('Room ID:              ', roomInfo.roomId);
@@ -80,7 +93,9 @@ async function runDescriptorDemo() {
     canShareSession: false,
   });
 
-  console.log(`\nWatch Link: ${coordinatorClient.getRoomLink(UI_APP_URL, true, roomInfo.defaultRoleToken)}`);
+  console.log(
+    `\nWatch Link: ${coordinatorClient.getRoomLink(UI_APP_URL, true, roomInfo.defaultRoleToken)}`,
+  );
 
   // ==========================================
   // PHASE 2: Participants Join
@@ -114,13 +129,13 @@ async function runDescriptorDemo() {
 
   coordinatorClient.onEvent('KEY_ORIGIN_RECEIVED').subscribe((e) => {
     console.log(
-      `   [Event] Key origin received from FP ${e.payload.fingerprint} (${e.payload.keyOriginsCount}/3)`,
+      `   [Event] Key origin received from FP ${e.payload.fingerprint} (${e.payload.keyOriginsCount}/${TOTAL_COSIGNERS})`,
     );
   });
 
-  const aliceRecord = DescriptorUtils.parseKeyOrigin(ALICE_KEY_EXPR)!;
-  const bobRecord = DescriptorUtils.parseKeyOrigin(BOB_KEY_EXPR)!;
-  const charlieRecord = DescriptorUtils.parseKeyOrigin(CHARLIE_KEY_EXPR)!;
+  const aliceRecord = aliceClient.parseKeyOrigin(ALICE_KEY_EXPR)!;
+  const bobRecord = bobClient.parseKeyOrigin(BOB_KEY_EXPR)!;
+  const charlieRecord = charlieClient.parseKeyOrigin(CHARLIE_KEY_EXPR)!;
 
   await aliceClient.uploadKeyOrigin({ ...aliceRecord, label: 'Alice Coldcard' });
   await bobClient.uploadKeyOrigin({ ...bobRecord, label: 'Bob BitBox02' });
@@ -136,55 +151,20 @@ async function runDescriptorDemo() {
   });
 
   // ==========================================
-  // PHASE 4: Build & Test All Descriptor Types
+  // PHASE 4: Build & Publish Canonical Descriptor
   // ==========================================
-  await wait('4. Build & Verify Legacy, Nested SegWit, Native SegWit, and Taproot Descriptors');
-  printHeader('Phase 4: Multi-Script Descriptor Generation & Republish Reset');
+  await wait('4. Build, Verify & Publish 2-of-3 Native SegWit Descriptor');
+  printHeader('Phase 4: Canonical Descriptor Generation');
 
-  const collectedRecords: KeyOriginRecord[] = Object.values(
-    coordinatorClient.getRoomState()?.keyOrigins || {},
-  );
+  const built = coordinatorClient.buildCanonicalDescriptor();
+  const checksumValid = coordinatorClient.verifyDescriptorChecksum(built.canonicalDescriptor);
 
-  const scriptMatrix: { name: string; type: DescriptorScriptType; threshold: number }[] = [
-    { name: 'Legacy (P2SH)', type: 'sh-sortedmulti', threshold: 2 },
-    { name: 'Nested SegWit (P2SH-P2WSH)', type: 'sh-wsh-sortedmulti', threshold: 2 },
-    { name: 'Native SegWit (P2WSH)', type: 'wsh-sortedmulti', threshold: 2 },
-    { name: 'Taproot MuSig2 (P2TR)', type: 'tr-musig', threshold: 3 },
-  ];
+  console.log(`Script Type: ${SCRIPT_TYPE}`);
+  console.log(`Checksum:    #${built.checksum} (Valid: ${checksumValid})`);
+  console.log(`Descriptor:  ${built.canonicalDescriptor}`);
 
-  const builtDescriptors: Record<string, { canonicalDescriptor: string; checksum: string }> = {};
-
-  for (const item of scriptMatrix) {
-    const built = DescriptorUtils.buildCanonicalDescriptor(
-      item.threshold,
-      collectedRecords,
-      item.type,
-    );
-    const checksumValid = DescriptorUtils.verifyChecksum(built.canonicalDescriptor);
-    builtDescriptors[item.type] = built;
-
-    console.log(`\n[${item.name}]`);
-    console.log(`   Checksum:   #${built.checksum} (Valid: ${checksumValid})`);
-    console.log(`   Descriptor: ${built.canonicalDescriptor.slice(0, 72)}...#${built.checksum}`);
-  }
-
-  // Publish Native SegWit first, have Alice attest, then republish Taproot to verify reset
-  const segwit = builtDescriptors['wsh-sortedmulti'];
-  console.log('\n-> Coordinator publishing Native SegWit (wsh) descriptor...');
-  await coordinatorClient.publishDescriptor(segwit.canonicalDescriptor, segwit.canonicalDescriptor);
-
-  console.log('-> Alice attesting to Native SegWit descriptor...');
-  await aliceClient.attestDescriptor(aliceRecord.fingerprint, segwit.checksum, 'Verified on Coldcard');
-  console.log(
-    `   Attestations before republish: ${coordinatorClient.getDescriptorProgress().attestationsCount}`,
-  );
-
-  const taproot = builtDescriptors['tr-musig'];
-  console.log('\n-> Coordinator revising policy -> publishing Taproot MuSig2 descriptor...');
-  await coordinatorClient.publishDescriptor(taproot.canonicalDescriptor, taproot.canonicalDescriptor);
-  console.log(
-    `   Attestations after republish (should reset to 0): ${coordinatorClient.getDescriptorProgress().attestationsCount}`,
-  );
+  console.log('\n-> Coordinator publishing canonical descriptor to room...');
+  await coordinatorClient.publishDescriptor(built.descriptor, built.canonicalDescriptor);
 
   // ==========================================
   // PHASE 5: Local Verification & Full Attestation
@@ -205,14 +185,16 @@ async function runDescriptorDemo() {
   ];
 
   for (const s of signers) {
-    const published = s.client.getRoomState()?.canonicalDescriptor || '';
-    const isPresent = DescriptorUtils.verifyKeyInDescriptor(published, s.record);
+    const isPresent = s.client.verifyKeyInDescriptor(s.record);
     if (!isPresent) {
       throw new Error(`${s.name} failed local descriptor verification!`);
     }
     console.log(`-> ${s.name} verified own key [${s.record.fingerprint}] in canonical descriptor.`);
     await s.client.attestDescriptor(s.record.fingerprint, undefined, `Verified by ${s.name}`);
   }
+
+  console.log('\nFirst Receive Address (/0/0):', coordinatorClient.getFirstReceiveAddress());
+  console.log('\nBSMS 1.0 Backup:\n' + coordinatorClient.getBsmsExport());
 
   const progress = coordinatorClient.getDescriptorProgress();
   console.log('\nFinal Descriptor Progress:', progress);

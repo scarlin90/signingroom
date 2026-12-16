@@ -24,7 +24,7 @@ import {
   LucideSearch,
   LucideQrCode
 } from '@lucide/angular';
-import { DescriptorScriptType, DescriptorUtils, KeyOriginRecord } from '@signing-room/sdk';
+import { DescriptorScriptType, KeyOriginRecord, SigningRoomClient } from '@signing-room/sdk';
 import { SocketService } from '../../services/socket/socket.service';
 import { ConfigService } from '../../services/config/config.service';
 import { WidgetDispatcherService } from '../../services/widget-dispatcher/widget-dispatcher.service';
@@ -155,22 +155,13 @@ export class DescriptorRoomViewComponent {
     const desc = this.activeDescriptor();
     if (!desc) return null;
     try {
-      return DescriptorUtils.getChecksum(desc);
+      return this.socket.getDescriptorChecksum(desc);
     } catch {
       return null;
     }
   });
 
-  public firstReceiveAddress = computed(() => {
-    const desc = this.activeDescriptor();
-    const policy = this.policy();
-    const keys = this.socket.keyOrigins();
-    if (!desc || !policy || policy.scriptType === 'custom' || keys.length === 0) {
-      return null;
-    }
-    const network = this.socket.roomState()?.network || 'bitcoin';
-    return DescriptorUtils.deriveFirstReceiveAddress(policy, keys, network);
-  });
+  public firstReceiveAddress = computed(() => this.socket.firstReceiveAddress());
 
   public canUpload = computed(
     () =>
@@ -324,7 +315,7 @@ export class DescriptorRoomViewComponent {
     const doPublish = async () => {
       this.isPublishing.set(true);
       try {
-        const built = DescriptorUtils.buildCanonicalDescriptor(threshold, records, scriptType);
+        const built = this.socket.buildCanonicalDescriptor(threshold, scriptType, records);
         await this.socket.publishDescriptor(built.descriptor, built.canonicalDescriptor);
       } catch (e: any) {
         this.openAlert.emit({
@@ -355,7 +346,7 @@ export class DescriptorRoomViewComponent {
     if (!fp || !desc) return;
 
     const record = this.socket.roomState()?.keyOrigins?.[fp];
-    if (record && !DescriptorUtils.verifyKeyInDescriptor(desc, record)) {
+    if (record && !this.socket.verifyKeyInDescriptor(record, desc)) {
       this.openAlert.emit({
         title: 'Verification Failed',
         message: `Key [${fp}] was not found in the published canonical descriptor or checksum is invalid.`,
@@ -411,12 +402,10 @@ export class DescriptorRoomViewComponent {
 
   downloadBsms() {
     if (!this.canExport()) return;
-    const desc = this.activeDescriptor();
-    const firstAddr = this.firstReceiveAddress();
-    if (!desc || !firstAddr) return;
+    const bsmsContent = this.socket.getBsmsExport();
+    if (!bsmsContent) return;
 
     const checksum = this.activeChecksum() || 'descriptor';
-    const bsmsContent = DescriptorUtils.toBsmsExport(desc, firstAddr);
     this.dispatcher.emitDownloadTriggered('descriptor');
 
     const blob = new Blob([bsmsContent], { type: 'text/plain;charset=utf-8' });
@@ -429,7 +418,7 @@ export class DescriptorRoomViewComponent {
   }
 
   copyXpub(k: KeyOriginRecord) {
-    const expr = DescriptorUtils.formatKeyExpression(k, false).replace(/\/0\/\*$/, '');
+    const expr = SigningRoomClient.formatKeyExpression(k, false).replace(/\/0\/\*$/, '');
     navigator.clipboard.writeText(expr);
     this.copiedXpub.set(k.fingerprint);
     this.dispatcher.emitDataCopied('key-xpub');
@@ -455,7 +444,7 @@ export class DescriptorRoomViewComponent {
   }
 
   async handleImportedKeyData(rawText: string, method: 'scan' | 'upload' = 'upload') {
-    const parsed = await DescriptorUtils.parseKeyExport(rawText, this.policy()?.scriptType);
+    const parsed = await this.socket.parseKeyExport(rawText, this.policy()?.scriptType);
     if (!parsed) {
       this.openAlert.emit({
         title: 'Unrecognized Key Export',
@@ -544,7 +533,7 @@ export class DescriptorRoomViewComponent {
       return;
     }
 
-    if (!DescriptorUtils.verifyKeyInDescriptor(desc, parsed)) {
+    if (!this.socket.verifyKeyInDescriptor(parsed, desc)) {
       this.openAlert.emit({
         title: 'Key Mismatch',
         message: `Key [${fp}] and extended public key were not found in this canonical descriptor.`,
