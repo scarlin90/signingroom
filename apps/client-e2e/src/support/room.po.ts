@@ -177,11 +177,10 @@ export class RoomPage {
     // Admin Locators
     this.backupAdminActionButton = page.getByRole('button', { name: 'Backup Admin' });
     this.copyAdminTokenButton = page.getByRole('button', { name: 'Copy Admin Token' });
-    this.claimCoordinatorLink = page.getByRole('button', {
-      name: 'Have the Admin Key? Claim Coordinator Role',
-    });
-    this.claimPasswordInput = page.getByPlaceholder('Paste Admin Key here...');
-    this.claimRoleButton = page.getByRole('button', { name: 'Claim' });
+    this.claimCoordinatorLink = this.page.locator('#btn-action-claim-admin');
+    this.claimPasswordInput = this.page.locator('#input-claim-admin-token');
+    this.claimRoleButton = this.page.locator('#btn-submit-claim-coordinator');
+    this.claimAdminModal = this.page.locator('#modal-claim-admin');
 
     this.verifyAllOutputsButton = page.getByRole('button', { name: /Verify All Outputs/i });
 
@@ -349,10 +348,13 @@ export class RoomPage {
     await this.shareLinkButton.click();
     
     if (permissions) {
-      if (permissions.upload !== undefined) await this.setPermissionToggle(/Submit Signatures/i, permissions.upload);
-      if (permissions.exportPsbt !== undefined) await this.setPermissionToggle(/Export Transaction/i, permissions.exportPsbt);
+      if (permissions.upload !== undefined)
+      await this.setPermissionToggle(/Submit Signatures|Submit Keys & Attest/i, permissions.upload);
+      if (permissions.exportPsbt !== undefined)
+        await this.setPermissionToggle(/Export Transaction|Export Descriptor/i, permissions.exportPsbt);
       if (permissions.exportAudit !== undefined) await this.setPermissionToggle(/Export Audit Logs/i, permissions.exportAudit);
-      if (permissions.viewDetails !== undefined) await this.setPermissionToggle(/View Transaction Details/i, permissions.viewDetails);
+      if (permissions.viewDetails !== undefined)
+        await this.setPermissionToggle(/View Transaction Details|View Descriptor Details/i, permissions.viewDetails);
       if (permissions.viewSigners !== undefined) await this.setPermissionToggle(/View Signer Identities/i, permissions.viewSigners);
       if (permissions.shareSession !== undefined) await this.setPermissionToggle(/Lateral Sharing/i, permissions.shareSession);
     }

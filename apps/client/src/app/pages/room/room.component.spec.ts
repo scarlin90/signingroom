@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SocketService } from '../../services/socket/socket.service';
 import { UrService } from '../../services/ur/ur.service';
 import { WidgetDispatcherService } from '../../services/widget-dispatcher/widget-dispatcher.service';
-import { EncryptionEngine, PsbtUtils } from '@signing-room/sdk';
+import { EncryptionEngine, PsbtUtils, DescriptorUtils } from '@signing-room/sdk';
 import { base64, hex } from '@scure/base';
 
 let mockSocketService: any;
@@ -140,6 +140,40 @@ describe('RoomComponent - Setup & Lifecycle', () => {
         extractFingerprintFromSignature: vi.fn(),
         verifyOfflineIntegrity: vi.fn(),
       },
+      isDescriptorRoom: signal<boolean>(false),
+      descriptorPolicy: signal<any>(null),
+      descriptorProgress: signal<any>({
+        keyOriginsCount: 0,
+        attestationsCount: 0,
+        hasDescriptor: false,
+        allAttested: false,
+      }),
+      keyOrigins: signal<any[]>([]),
+      attestations: signal<Record<string, any>>({}),
+      networkKeyOriginReceived$: of(),
+      networkDescriptorAttested$: of(),
+      publishDescriptor: vi.fn().mockResolvedValue(undefined),
+      attestDescriptor: vi.fn().mockResolvedValue(undefined),
+      uploadKeyOrigin: vi.fn().mockResolvedValue(undefined),
+      firstReceiveAddress: signal<string | null>(null),
+      getBsmsExport: vi.fn().mockReturnValue(null),
+      getDescriptorChecksum: vi.fn((desc?: string) => {
+        const target =
+          desc ??
+          mockSocketService.roomState()?.canonicalDescriptor ??
+          mockSocketService.roomState()?.descriptor;
+        return target ? DescriptorUtils.getChecksum(target) : null;
+      }),
+      getExternalDescriptorExport: vi.fn((walletName?: string) => {
+        const state = mockSocketService.roomState();
+        const desc = state?.canonicalDescriptor || state?.descriptor;
+        return desc
+          ? DescriptorUtils.toExternalDescriptorExport(
+              desc,
+              walletName || state?.roomName || 'SigningRoom',
+            )
+          : null;
+      }),
     };
 
     mockEncryptionEngine = {
@@ -154,7 +188,10 @@ describe('RoomComponent - Setup & Lifecycle', () => {
       resetDecoder: vi.fn(),
       generateFrames: vi.fn().mockReturnValue(['frame1', 'frame2']),
       generateBBQrFrames: vi.fn().mockReturnValue(['bbqr1']),
+      generateBBQrTextFrames: vi.fn().mockReturnValue(['bbqr-text-1']),
+      generateUrTextFrames: vi.fn().mockReturnValue(['ur-text-1']),
       processFragment: vi.fn(),
+      processTextFragment: vi.fn(),
     };
 
     mockDispatcher = {
@@ -180,6 +217,12 @@ describe('RoomComponent - Setup & Lifecycle', () => {
       emitPrivacyToggle: vi.fn(),
       emitAddressCopied: vi.fn(),
       emitRoleGenerated: vi.fn(),
+      emitKeyOriginImported: vi.fn(),
+      emitKeyOriginReceived: vi.fn(),
+      emitDescriptorPublished: vi.fn(),
+      emitDescriptorAttested: vi.fn(),
+      emitDescriptorVerified: vi.fn(),
+      emitDescriptorViewChanged: vi.fn(),
     };
 
     mockRouter = {
@@ -759,7 +802,7 @@ describe('RoomComponent - Setup & Lifecycle', () => {
       it('claimRole should save token to sessionStorage and escalate privileges', async () => {
         component.roomId.set('test-room');
         component.claimPassword = 'admin-secret-token';
-        component.showClaimInput.set(true);
+        component.showClaimModal.set(true);
 
         await component.claimRole();
 
@@ -769,7 +812,7 @@ describe('RoomComponent - Setup & Lifecycle', () => {
           'test-key-123',
         );
         expect(sessionStorage.getItem('admin_token_test-room')).toBe('encrypted-admin-token');
-        expect(component.showClaimInput()).toBe(false);
+        expect(component.showClaimModal()).toBe(false);
         expect(component.claimPassword).toBe('');
       });
 
@@ -1537,18 +1580,16 @@ describe('RoomComponent - Setup & Lifecycle', () => {
       mockSocketService.isCoordinator.mockReturnValue(false);
       mockSocketService.isReadyToBroadcast.mockReturnValue(false);
 
-      component.showClaimInput.set(false);
+      component.showClaimModal.set(false);
       fixture.detectChanges();
-      expect(fixture.nativeElement.textContent).toContain(
-        'Have the Admin Key? Claim Coordinator Role',
-      );
+      expect(fixture.nativeElement.textContent).toContain('Claim Admin');
 
-      component.showClaimInput.set(true);
+      component.openClaimModal();
       fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Claim Coordinator Role');
       expect(
-        fixture.nativeElement.querySelector('input[placeholder="Paste Admin Key here..."]'),
+        fixture.nativeElement.querySelector('input[placeholder="Paste Admin Token..."]'),
       ).toBeTruthy();
-      expect(fixture.nativeElement.textContent).toContain('Claim');
     });
 
     it('should render the Signers list with specific labels and nudge actions', () => {
@@ -2136,6 +2177,12 @@ describe('RoomComponent - Setup & Lifecycle', () => {
   describe('Nudge Signer', () => {
     it('nudgeSigner should copy a formatted nudge message to clipboard and show alert', async () => {
       vi.useFakeTimers();
+      mockSocketService.roomState.set({
+        roomId: 'room-123',
+        network: 'bitcoin',
+        signatures: [],
+        signerLabels: { 'fp-abc123': 'Alice Hardware' },
+      });
       const clipboardSpy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
       const openAlertSpy = vi.spyOn(component, 'openAlert');
       const logActionSpy = vi.spyOn(mockSocketService, 'logAction');
@@ -2653,9 +2700,9 @@ describe('RoomComponent - Setup & Lifecycle', () => {
 
   describe('Granular Role Generation & Sharing', () => {
     it('should toggle role flags correctly', () => {
-      expect(component.roleFlags().canUploadSignature).toBe(true);
-      component.toggleRoleFlag('canUploadSignature');
-      expect(component.roleFlags().canUploadSignature).toBe(false);
+      expect(component.roleFlags().canContribute).toBe(true);
+      component.toggleRoleFlag('canContribute');
+      expect(component.roleFlags().canContribute).toBe(false);
     });
 
     it('should generate a full role link and copy to clipboard', async () => {
@@ -3205,6 +3252,218 @@ describe('RoomComponent - Setup & Lifecycle', () => {
       expect(component.showLabelModal()).toBe(false);
       component.closeAddressLabelModal();
       expect(component.showAddressLabelModal()).toBe(false);
+    });
+  });
+
+  describe('Descriptor Room Support', () => {
+    const validXpubTest =
+      'tpubDFH9dgzveyD8zTbPUFuLrGmCydNvxehyNdUXKJAQN8x4aZ4j6UZqGfnqFrD4NqyaTVGKbvEW54tsvPTK2UoSbCC1PJY8iCNiwTL3yZEHEQ2';
+    const keyA = {
+      fingerprint: 'aabbccdd',
+      derivationPath: "m/48'/1'/0'/2'",
+      xpub: validXpubTest,
+      label: 'Vault A',
+    };
+    const keyB = {
+      fingerprint: '11223344',
+      derivationPath: "m/48'/1'/0'/2'",
+      xpub: validXpubTest,
+    };
+
+    it('should update document title accurately for descriptor rooms', () => {
+      mockSocketService.isDescriptorRoom.set(true);
+      mockSocketService.descriptorPolicy.set({ scriptType: 'wsh-sortedmulti', threshold: 2, totalCosigners: 3 });
+      mockSocketService.descriptorProgress.set({
+        keyOriginsCount: 2,
+        attestationsCount: 1,
+        hasDescriptor: false,
+        allAttested: false,
+      });
+      fixture.detectChanges();
+      expect(mockTitleService.setTitle).toHaveBeenCalledWith(
+        expect.stringContaining('2 Attestations Needed'),
+      );
+
+      mockSocketService.roomState.set({ ...mockSocketService.roomState(), isLocked: true });
+      fixture.detectChanges();
+      expect(mockTitleService.setTitle).toHaveBeenCalledWith(
+        expect.stringContaining('Room Locked'),
+      );
+
+      mockSocketService.descriptorProgress.set({
+        keyOriginsCount: 3,
+        attestationsCount: 3,
+        hasDescriptor: true,
+        allAttested: true,
+      });
+      fixture.detectChanges();
+      expect(mockTitleService.setTitle).toHaveBeenCalledWith(
+        expect.stringContaining('Descriptor Verified'),
+      );
+    });
+
+    it('should copy descriptor-specific nudge messages for missing key origins, attestations, and empty slots', async () => {
+      const writeTextSpy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+      const alertSpy = vi.spyOn(component, 'openAlert');
+      mockSocketService.isDescriptorRoom.set(true);
+
+      // Before descriptor is published -> requests xpub
+      mockSocketService.roomState.set({
+        roomId: 'room-123',
+        signerLabels: { aabbccdd: 'Alice' },
+        canonicalDescriptor: null,
+        descriptor: null,
+      });
+      component.nudgeSigner('aabbccdd');
+      await Promise.resolve();
+      expect(writeTextSpy).toHaveBeenLastCalledWith(
+        expect.stringContaining('Hardware key origin (xpub) needed from: Alice (aabbccdd)'),
+      );
+      expect(alertSpy).toHaveBeenCalledWith('Nudge Message Copied', expect.any(String));
+
+      // Empty cosigner slot nudge (empty fingerprint)
+      component.nudgeSigner('', 'Cosigner #2');
+      await Promise.resolve();
+      expect(writeTextSpy).toHaveBeenLastCalledWith(
+        expect.stringContaining('Hardware key origin (xpub) needed from: Cosigner #2'),
+      );
+
+      // After descriptor is published -> requests attestation
+      mockSocketService.roomState.set({
+        roomId: 'room-123',
+        signerLabels: { aabbccdd: 'Alice' },
+        canonicalDescriptor: 'wsh(sortedmulti(2,...))#12345678',
+      });
+      component.nudgeSigner('aabbccdd');
+      await Promise.resolve();
+      expect(writeTextSpy).toHaveBeenLastCalledWith(
+        expect.stringContaining('Descriptor attestation needed from: Alice (aabbccdd)'),
+      );
+    });
+
+    it('should export CSV with descriptor_ prefix in descriptor rooms', () => {
+      mockSocketService.isDescriptorRoom.set(true);
+      mockSocketService.roomState.set({ roomId: 'desc-999' });
+      mockSocketService.getSettlementCsvData.mockReturnValue('fingerprint,xpub\naabbccdd,tpub...');
+
+      const linkObj = { click: vi.fn(), setAttribute: vi.fn() } as any;
+      vi.spyOn(document, 'createElement').mockReturnValue(linkObj);
+      vi.spyOn(document.body, 'appendChild').mockImplementation(() => null as any);
+      vi.spyOn(document.body, 'removeChild').mockImplementation(() => null as any);
+      vi.spyOn(window.URL, 'createObjectURL').mockReturnValue('blob:desc-csv');
+
+      component.downloadCsv();
+
+      expect(linkObj.setAttribute).toHaveBeenCalledWith(
+        'download',
+        expect.stringMatching(/^descriptor_desc-999_\d{4}-\d{2}-\d{2}\.csv$/),
+      );
+    });
+
+    it('should prepare BBQr and UR text frames for external-json and multipath descriptor QR targets', () => {
+      const built = DescriptorUtils.buildCanonicalDescriptor(2, [keyA, keyB], 'wsh-sortedmulti');
+      mockSocketService.isDescriptorRoom.set(true);
+      mockSocketService.roomState.set({
+        roomId: 'room-123',
+        roomName: 'Treasury Multisig',
+        canonicalDescriptor: built.canonicalDescriptor,
+      });
+
+      // Default opens with BBQr and external-json
+      component.openFountainModal();
+      expect(component.exportFormat()).toBe('bbqr');
+      expect(component.showFountainModal()).toBe(true);
+
+      const expectedExternal = DescriptorUtils.toExternalDescriptorExport(
+        built.canonicalDescriptor,
+        'Treasury Multisig',
+      ).externalDescriptor;
+      expect(mockUrService.generateBBQrTextFrames).toHaveBeenCalledWith(expectedExternal, 'U');
+      expect(mockDispatcher.emitModalView).toHaveBeenCalledWith('Export Descriptor (Air-Gapped)');
+
+      // Switch to multipath target while revealed restarts animation
+      const startAnimSpy = vi.spyOn(component, 'startFountainAnimation').mockImplementation(() => {});
+      component.isFountainRevealed.set(true);
+      component.setDescriptorQrTarget('multipath');
+      expect(component.descriptorQrTarget()).toBe('multipath');
+      expect(mockUrService.generateBBQrTextFrames).toHaveBeenLastCalledWith(
+        built.canonicalDescriptor,
+        'U',
+      );
+      expect(startAnimSpy).toHaveBeenCalled();
+
+      // Switch to UR format
+      component.setExportFormat('ur');
+      expect(mockUrService.generateUrTextFrames).toHaveBeenCalledWith(built.canonicalDescriptor);
+
+      // Toggle reveal logs Descriptor QR
+      component.isFountainRevealed.set(false);
+      component.toggleFountainReveal();
+      expect(mockSocketService.logAction).toHaveBeenCalledWith(
+        'Privacy Toggle',
+        'Revealed UR Descriptor QR',
+      );
+    });
+
+    it('should route scanned text fragments to descriptorRoomView in descriptor rooms', () => {
+      mockSocketService.isDescriptorRoom.set(true);
+      const stopSpy = vi.spyOn(component, 'stopScanner').mockImplementation(() => {});
+      const handleImportSpy = vi.fn().mockResolvedValue(undefined);
+      (component as any).descriptorRoomView = { handleImportedKeyData: handleImportSpy };
+
+      mockUrService.processTextFragment.mockReturnValue(`[aabbccdd/48h/1h/0h/2h]${validXpubTest}`);
+      component.handleScanResult('UR:BYTES/1-1/MOCK');
+
+      expect(mockUrService.processTextFragment).toHaveBeenCalledWith('UR:BYTES/1-1/MOCK');
+      expect(stopSpy).toHaveBeenCalled();
+      expect(handleImportSpy).toHaveBeenCalledWith(
+        `[aabbccdd/48h/1h/0h/2h]${validXpubTest}`,
+        'scan',
+      );
+    });
+
+    it('should emit descriptorVerified webhook once when embedded coordinator reaches full attestation', async () => {
+      const built = DescriptorUtils.buildCanonicalDescriptor(2, [keyA, keyB], 'wsh-sortedmulti');
+      vi.spyOn(component, 'isEmbedded', 'get').mockReturnValue(true);
+      vi.spyOn(component as any, 'getBase64Logo').mockResolvedValue(null);
+      mockSocketService.isCoordinator.mockReturnValue(true);
+      mockSocketService.isDescriptorRoom.set(true);
+      mockSocketService.descriptorPolicy.set({
+        scriptType: 'wsh-sortedmulti',
+        threshold: 2,
+        totalCosigners: 2,
+      });
+      mockSocketService.keyOrigins.set([keyA, keyB]);
+      mockSocketService.attestations.set({
+        aabbccdd: { fingerprint: 'aabbccdd', canonicalChecksum: built.checksum },
+        '11223344': { fingerprint: '11223344', canonicalChecksum: built.checksum },
+      });
+      mockSocketService.roomState.set({
+        roomId: 'room-123',
+        expectedPass: 'secret-pass',
+        canonicalDescriptor: built.canonicalDescriptor,
+      });
+      mockSocketService.descriptorProgress.set({
+        keyOriginsCount: 2,
+        attestationsCount: 2,
+        hasDescriptor: true,
+        allAttested: true,
+      });
+
+      fixture.detectChanges();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(mockDispatcher.emitDescriptorVerified).toHaveBeenCalledWith(
+        expect.objectContaining({
+          descriptor: built.canonicalDescriptor,
+          checksum: built.checksum,
+          auditLogCsv: 'audit,csv',
+          descriptorCsv: 'csv,data',
+          auditPdfUri: 'mock-data-uri',
+          roomState: expect.not.objectContaining({ expectedPass: expect.anything() }),
+        }),
+      );
     });
   });
 });

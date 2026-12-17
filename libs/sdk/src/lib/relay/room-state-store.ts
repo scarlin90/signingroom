@@ -1,5 +1,6 @@
 import { RoomEventBus } from '../events/room-event-bus';
 import { PsbtUtils } from '../bitcoin/psbt-utils';
+import { KeyOriginRecord, DescriptorAttestationRecord, RoomType, DescriptorPolicy } from '../types/client-events'
 
 /**
  * Metadata record depicting a distinct action or operational step within the workspace.
@@ -23,8 +24,10 @@ export interface AuditEntry {
 export interface RoomState {
   /** Semantic version string specifying structural validation expectations. */
   protocolVersion: string;
+
+  roomType: RoomType;
   /** The protocol execution environment. */
-  protocol: 'standard' | 'musig2';
+  protocol: 'standard' | 'musig2' | 'descriptor';
   /** The unique string tracking identifier for the session room space. */
   roomId: string;
   /** Descriptive name or structural text label assigned to the room workspace. */
@@ -49,6 +52,14 @@ export interface RoomState {
   finalTxHex?: string;
   /** The resulting unique TXID string identifying the transaction payload on-chain. */
   finalTxId?: string;
+
+  // Descriptor Room fields
+  descriptorPolicy?: DescriptorPolicy | null;
+  keyOrigins: Record<string, KeyOriginRecord>;
+  descriptor?: string | null;
+  canonicalDescriptor?: string | null;
+  attestations: Record<string, DescriptorAttestationRecord>;
+
   /** Live counter tracking active socket socket connection instances. */
   connectedCount: number;
   /** Unix millisecond timestamp pinpointing workspace initialization. */
@@ -138,6 +149,34 @@ export class RoomStateStore {
     this.events.on('AGGREGATE_PSBT_DECRYPTED' as any).subscribe((e) => {
       this.updatePartial({ psbt: e.payload });
     });
+
+    this.events.on('KEY_ORIGIN_DECRYPTED').subscribe((e) => {
+      if (!this.state) return;
+      this.updatePartial({
+        keyOrigins: {
+          ...(this.state.keyOrigins || {}),
+          [e.payload.fingerprint]: e.payload.record,
+        },
+      });
+    });
+
+    this.events.on('DESCRIPTOR_PUBLISHED_DECRYPTED').subscribe((e) => {
+      this.updatePartial({
+        descriptor: e.payload.descriptor,
+        canonicalDescriptor: e.payload.canonicalDescriptor ?? null,
+        attestations: {},
+      });
+    });
+
+    this.events.on('DESCRIPTOR_ATTESTED_DECRYPTED').subscribe((e) => {
+      if (!this.state) return;
+      this.updatePartial({
+        attestations: {
+          ...(this.state.attestations || {}),
+          [e.payload.fingerprint]: e.payload.attestation,
+        },
+      });
+    });
   }
 
   /**
@@ -167,11 +206,17 @@ export class RoomStateStore {
   public init(roomId: string, protocolVersion: string) {
     this.state = {
       roomId,
+      roomType: 'psbt',
       protocol: 'standard',
       psbt: '',
       transientPsbt: undefined,
       nonces: [],
       signatures: [],
+      keyOrigins: {},
+      descriptor: null,
+      descriptorPolicy: null,
+      canonicalDescriptor: null,
+      attestations: {},
       connectedCount: 0,
       createdAt: Date.now(),
       expiresAt: Date.now() + 1200000,

@@ -132,13 +132,16 @@ test.describe('Advanced Workflows and Edge Cases', () => {
 
     // --- Interaction: Administrative Claim Protocol ---
     await guestRoom.claimCoordinatorLink.click();
+    await expect(guestRoom.claimAdminModal).toBeVisible();
     await guestRoom.claimPasswordInput.fill(adminToken);
     await guestRoom.claimRoleButton.click();
+    await expect(guestRoom.claimAdminModal).toBeHidden({ timeout: 5000 });
 
     // --- Verification: Assert Role Elevation and UI transition ---
     await expect(guestPage.getByText('Coordinator', { exact: true })).toBeVisible();
     await expect(guestRoom.lockButton).toBeVisible();
     await expect(guestRoom.renameButton).toBeVisible();
+    await expect(guestRoom.claimCoordinatorLink).toBeHidden();
 
     // Cleanup
     await Promise.all([coordCtx.close(), guestCtx.close()]);

@@ -7,6 +7,7 @@ import { SignerStatus, TxDetails } from './psbt-utils';
 import { RoomState, AuditEntry } from '../relay/room-state-store';
 import { VerifiedLicense } from '../licensing/types';
 import { jsPDF } from 'jspdf';
+import { DescriptorUtils } from './descriptor-utils';
 
 export interface AuditLogOptions {
   brandName?: string;
@@ -76,6 +77,118 @@ export class RoomAuditor {
     return headers.join(',') + '\n' + row.join(',');
   }
 
+  static getDescriptorCsvData(state: RoomState): string {
+    const escapeCsv = (val: string | number | boolean | null | undefined): string => {
+      const str = String(val ?? '');
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const date = new Date(state.createdAt || Date.now()).toISOString();
+    const roomId = state.roomId || 'unknown';
+    const network = state.network === 'bitcoin' ? 'mainnet' : state.network || 'mainnet';
+
+    const policy = state.descriptorPolicy;
+    const scriptType = policy?.scriptType || 'custom';
+    const activeDescriptor = state.canonicalDescriptor || state.descriptor || '';
+
+    let checksum = '';
+    if (activeDescriptor) {
+      try {
+        checksum = DescriptorUtils.getChecksum(activeDescriptor);
+      } catch {
+        checksum = '';
+      }
+    }
+
+    // Merge key origins from both state.keyOrigins and the active descriptor
+    const mergedKeys = new Map<string, { fingerprint: string; label?: string }>();
+    if (activeDescriptor) {
+      for (const rec of DescriptorUtils.extractKeyOrigins(activeDescriptor)) {
+        mergedKeys.set(rec.fingerprint.toLowerCase(), rec);
+      }
+    }
+    for (const [fp, rec] of Object.entries(state.keyOrigins || {})) {
+      mergedKeys.set(fp.toLowerCase(), rec);
+    }
+
+    const totalCosigners = policy?.totalCosigners || mergedKeys.size || 0;
+    const quorum =
+      scriptType === 'custom'
+        ? `Custom (${totalCosigners} Keys)`
+        : `${policy?.threshold || 2}-of-${totalCosigners}`;
+
+    const attestations = state.attestations || {};
+    const signerLabels = state.signerLabels || {};
+
+    const cosignersList = Array.from(mergedKeys.values())
+      .map((k) => {
+        const fp = k.fingerprint.toLowerCase();
+        const isAttested = Boolean(attestations[k.fingerprint] || attestations[fp]);
+        const label = signerLabels[fp] || signerLabels[k.fingerprint] || k.label;
+        const status = isAttested ? 'Attested' : 'Pending';
+        return label ? `${label} [${fp}](${status})` : `${fp}(${status})`;
+      })
+      .join('; ');
+
+    const witnessesList = Object.values(state.participants || {})
+      .map((p: any) => {
+        const name = p.displayName || 'Anonymous';
+        const role = p.role === 'admin' ? 'Coordinator' : 'Guest';
+        return `${name} [${role}] (${p.id})`;
+      })
+      .join('; ');
+
+    const attestedCount = Object.keys(attestations).length;
+    const allAttested =
+      Boolean(activeDescriptor) &&
+      mergedKeys.size > 0 &&
+      Array.from(mergedKeys.keys()).every((fp) => Boolean(attestations[fp]));
+
+    let status = `Collecting Keys (${mergedKeys.size}/${totalCosigners})`;
+    if (allAttested) {
+      status = 'Verified & Ready';
+    } else if (activeDescriptor) {
+      status = `Awaiting Attestations (${attestedCount}/${totalCosigners})`;
+    } else if (totalCosigners > 0 && mergedKeys.size >= totalCosigners) {
+      status = 'Awaiting Descriptor Publish';
+    }
+
+    const firstAddress = this.getDescriptorFirstAddress(state);
+
+    const headers = [
+      'Date',
+      'Room ID',
+      'Network',
+      'Script Type',
+      'Quorum',
+      'Checksum',
+      'First Receive Address (/0/0)',
+      'Canonical Descriptor',
+      'Cosigners',
+      'Witnesses',
+      'Status',
+    ];
+
+    const row = [
+      date,
+      roomId,
+      network,
+      scriptType,
+      quorum,
+      checksum ? `#${checksum}` : 'Pending',
+      firstAddress || 'N/A',
+      activeDescriptor || 'Pending',
+      cosignersList,
+      witnessesList,
+      status,
+    ];
+
+    return `${headers.join(',')}\n${row.map(escapeCsv).join(',')}`;
+  }
+
   /**
    * Transforms the decentralized room audit log into a flat CSV format for external archiving.
    * Injects forensic metadata and license attestation into the CSV header.
@@ -88,16 +201,29 @@ export class RoomAuditor {
 
     // Inject Forensic Metadata Header if Token exists
     if (rawToken && rawToken.startsWith('srl_')) {
+      const isDescriptor = state.roomType === 'descriptor';
+      const targetDescriptor = state.canonicalDescriptor || state.descriptor;
+      const checksum = targetDescriptor ? `#${DescriptorUtils.getChecksum(targetDescriptor)}` : 'Pending';
+
       csvContent += `# --- SIGNING ROOM FORENSIC AUDIT RECORD ---\n`;
       csvContent += `# Room ID: ${state.roomId}\n`;
+      csvContent += `# Room Type: ${isDescriptor ? 'descriptor' : 'psbt'}\n`;
       csvContent += `# Network: ${state.network}\n`;
-      csvContent += `# Final TxId: ${state.finalTxId || 'Pending'}\n`;
+      if (isDescriptor) {
+        csvContent += `# Descriptor Checksum: ${checksum}\n`;
+        const firstAddr = this.getDescriptorFirstAddress(state);
+        if (firstAddr) {
+          csvContent += `# First Receive Address (/0/0): ${firstAddr}\n`;
+        }
+      } else {
+        csvContent += `# Final TxId: ${state.finalTxId || 'Pending'}\n`;
+      }
       csvContent += `# License-Token: ${rawToken}\n`;
       csvContent += `# ------------------------------------------\n`;
     }
 
     csvContent += 'Timestamp,Event,User,Detail\n';
-    
+
     const csvRows = logs
       .map((l) => {
         const time = new Date(l.timestamp).toISOString();
@@ -107,7 +233,7 @@ export class RoomAuditor {
         return `${time},${event},${user},${detail}`;
       })
       .join('\n');
-      
+
     return csvContent + csvRows;
   }
 
@@ -148,9 +274,10 @@ export class RoomAuditor {
 
     // Resolve tier: Prefer verified client license, otherwise fall back to server-attested state
     const license = options?.license;
-    const tier = license?.tier && license.tier !== 'COMMUNITY'
-      ? license.tier
-      : ((state as any).tier || license?.tier || 'COMMUNITY');
+    const tier =
+      license?.tier && license.tier !== 'COMMUNITY'
+        ? license.tier
+        : (state as any).tier || license?.tier || 'COMMUNITY';
     const isCommunity = tier === 'COMMUNITY';
 
     // Enforcement: Community Edition strictly disallows white-labeling
@@ -209,9 +336,15 @@ export class RoomAuditor {
     // =========================================================
     // SECTION 0: FORENSIC INTEGRITY SEAL
     // =========================================================
-    if (finalHex && state.auditLog && state.auditLog.length > 0) {
+
+    const isDescriptor = state.roomType === 'descriptor';
+    const sealArtifact = isDescriptor
+      ? state.canonicalDescriptor || state.descriptor || null
+      : finalHex;
+
+    if (sealArtifact && state.auditLog && state.auditLog.length > 0) {
       checkPageBreak(35);
-      const anchor = await this.calculateForensicAnchor(state.auditLog, finalHex);
+      const anchor = await this.calculateForensicAnchor(state.auditLog, sealArtifact);
 
       doc.setFontSize(14);
       doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
@@ -223,12 +356,20 @@ export class RoomAuditor {
       doc.setTextColor(100);
       doc.setFont('helvetica', 'italic');
       doc.text(
-        'This anchor mathematically binds the raw transaction hex to the chronological event timeline below.',
+        isDescriptor
+          ? 'This anchor mathematically binds the canonical descriptor to the chronological event timeline below.'
+          : 'This anchor mathematically binds the raw transaction hex to the chronological event timeline below.',
         20,
         y,
       );
       y += 5;
-      doc.text('Verification formula: SHA256(Audit_Log_CSV_String + Final_Tx_Hex)', 20, y);
+      doc.text(
+        isDescriptor
+          ? 'Verification formula: SHA256(Audit_Log_CSV_String + Canonical_Descriptor)'
+          : 'Verification formula: SHA256(Audit_Log_CSV_String + Final_Tx_Hex)',
+        20,
+        y,
+      );
       y += 8;
 
       doc.setFontSize(10);
@@ -253,14 +394,18 @@ export class RoomAuditor {
     doc.text('Room Info & Governance', 20, y);
     y += 8;
 
-    const printMetaRow = (label: string, value: string, valueColor: [number, number, number] = [50, 50, 50]) => {
+    const printMetaRow = (
+      label: string,
+      value: string,
+      valueColor: [number, number, number] = [50, 50, 50],
+    ) => {
       doc.setFontSize(10);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(0); // Black bold label
       doc.text(label, 20, y);
-      
+
       const labelWidth = doc.getTextWidth(label);
-      
+
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(valueColor[0], valueColor[1], valueColor[2]);
       doc.text(value, 20 + labelWidth + 2, y);
@@ -275,8 +420,10 @@ export class RoomAuditor {
     const lockStatus = state.isLocked ? 'LOCKED (Secure)' : 'UNLOCKED (Open)';
     printMetaRow('Room Status:', lockStatus);
 
-    const whitelistCount = state.whitelist?.length || 0;
-    printMetaRow('Whitelist Enforcement:', whitelistCount > 0 ? 'Active' : 'Disabled');
+    if (!isDescriptor) {
+      const whitelistCount = state.whitelist?.length || 0;
+      printMetaRow('Whitelist Enforcement:', whitelistCount > 0 ? 'Active' : 'Disabled');
+    }
 
     let tierLabel = 'Community Edition (Unlicensed Node)';
     if (tier === 'ENTERPRISE') {
@@ -289,9 +436,9 @@ export class RoomAuditor {
 
     const isNodeValid = license?.isValid || isCommunity;
     const statusText = isNodeValid ? 'VALID' : 'INVALID';
-    
+
     let expiryStr = isCommunity ? 'Community Edition' : 'Perpetual';
-    
+
     const expiresAt = license?.payload?.expiresAt;
     if (expiresAt && expiresAt > 0) {
       const msRemaining = expiresAt - Date.now();
@@ -303,10 +450,8 @@ export class RoomAuditor {
       }
     }
 
-    const statusColor: [number, number, number] = isNodeValid 
-      ? [16, 185, 129]
-      : [220, 38, 38];
-    
+    const statusColor: [number, number, number] = isNodeValid ? [16, 185, 129] : [220, 38, 38];
+
     printMetaRow('License Status:', `${statusText} (${expiryStr})`, statusColor);
 
     const rawToken = license?.rawToken || (state as any).licenseToken;
@@ -315,190 +460,289 @@ export class RoomAuditor {
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(0);
       doc.text('License Token:', 20, y);
-      
+
       const tokenLabelWidth = doc.getTextWidth('License Token:');
-      
+
       doc.setFont('courier', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(100);
-      
+
       const startX = 20 + tokenLabelWidth + 2;
       const wrappedToken = doc.splitTextToSize(rawToken, 190 - startX);
       doc.text(wrappedToken, startX, y);
-      
+
       y += (wrappedToken.length - 1) * 4;
       y += 6;
     }
-    
+
     y += 9;
 
-    // =========================================================
-    // SECTION 2: TRANSACTION DATA
-    // =========================================================
-    checkPageBreak(50);
-    doc.setFontSize(14);
-    doc.setTextColor(0);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Transaction Data', 20, y);
-    y += 8;
-
-    if (tx) {
-      doc.setFontSize(10);
-      doc.setTextColor(50);
-      doc.setFont('helvetica', 'bold');
-      doc.text('Settlement Details:', 20, y);
-      y += 5;
-
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(80);
-      
-      doc.text(`Amount: ${(tx.amount / 100000000).toFixed(8)} BTC`, 20, y);
-      doc.text(`Network Fee: ${tx.fee.toLocaleString()} sats`, 85, y);
-      doc.text(`Size: ${tx.vBytes.toLocaleString()} vB`, 145, y);
-      y += 6;
-      
-      doc.text(`Fee Rate: ${tx.feeRate.toFixed(2)} sats/vB`, 20, y);
-      doc.text(`Replace-By-Fee (RBF): ${tx.isRbfEnabled ? 'Enabled' : 'Disabled'}`, 85, y);
-      y += 10;
-    }
-
-    const txId = state.finalTxId;
-    if (txId) {
-      doc.setFontSize(10);
-      doc.setTextColor(50);
-      doc.setFont('helvetica', 'bold');
-      doc.text('Transaction ID (TXID):', 20, y);
-      y += 5;
-
-      doc.setFont('courier', 'bold');
-      doc.setFontSize(9);
+    if (isDescriptor) {
+      checkPageBreak(50);
+      doc.setFontSize(14);
       doc.setTextColor(0);
-      doc.text(String(txId), 20, y);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Canonical Output Descriptor', 20, y);
       y += 8;
 
-      if (options?.explorerBaseUrl) {
-        doc.setFont('helvetica', 'bold');
+      const activeDesc = state.canonicalDescriptor || state.descriptor || 'Pending';
+      const checksum = activeDesc !== 'Pending' ? `#${DescriptorUtils.getChecksum(activeDesc)}` : '';
+
+      doc.setFontSize(10);
+      doc.setTextColor(50);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Descriptor Checksum: ${checksum || 'None'}`, 20, y);
+      y += 6;
+
+      const firstAddress = this.getDescriptorFirstAddress(state);
+      if (firstAddress) {
         doc.setFontSize(10);
         doc.setTextColor(50);
-        doc.text('Explorer Verification Link:', 20, y);
+        doc.setFont('helvetica', 'bold');
+        doc.text('First Receive Address (/0/0):', 20, y);
         y += 5;
-
-        const baseUrl = options.explorerBaseUrl.replace(/\/$/, '');
-        const networkSubpath =
-          state.network === 'testnet'
-            ? 'testnet/'
-            : state.network === 'signet'
-              ? 'signet/'
-              : '';
-        const fullExplorerUrl = `${baseUrl}/${networkSubpath}tx/${txId}`;
 
         doc.setFontSize(8);
         doc.setFont('courier', 'normal');
-        doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
-
-        doc.textWithLink(fullExplorerUrl, 20, y, { url: fullExplorerUrl });
-        y += 12;
+        this.printHighlightedAddress(doc, firstAddress, 20, y, brandColor);
+        y += 8;
       }
-    }
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(50);
-    doc.text('Raw Hex Data (Partial):', 20, y);
-    y += 5;
+      doc.setFontSize(8);
+      doc.setFont('courier', 'normal');
+      doc.setTextColor(80);
+      const wrappedDesc = doc.splitTextToSize(activeDesc, 170);
+      doc.text(wrappedDesc, 20, y);
+      y += wrappedDesc.length * 4 + 10;
 
-    doc.setFontSize(8);
-    doc.setFont('courier', 'normal');
-    doc.setTextColor(80);
+      // Cosigner Manifest & Attestations
+      checkPageBreak(40);
+      doc.setFontSize(14);
+      doc.setTextColor(0);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Cosigner Manifest & Attestation Record', 20, y);
+      y += 8;
 
-    let partialHexDisplay = 'Not yet finalized';
-    if (finalHex) {
-      partialHexDisplay = `${finalHex.slice(0, 32)}...[${finalHex.length} bytes]...${finalHex.slice(-32)}`;
-    }
+      const mergedKeys = new Map<string, any>();
+      if (activeDesc !== 'Pending') {
+        for (const extracted of DescriptorUtils.extractKeyOrigins(activeDesc)) {
+          mergedKeys.set(extracted.fingerprint, extracted);
+        }
+      }
+      for (const [fp, rec] of Object.entries(state.keyOrigins || {})) {
+        mergedKeys.set(fp.toLowerCase(), rec);
+      }
+      const keyOrigins = Array.from(mergedKeys.values());
+      const attestations = state.attestations || {};
 
-    doc.text(partialHexDisplay, 20, y, { maxWidth: 170 });
-    doc.setFont('helvetica', 'normal');
-    y += 15;
+      if (keyOrigins.length === 0) {
+        doc.setFontSize(10);
+        doc.setTextColor(150);
+        doc.text('No key origins registered.', 20, y);
+        y += 8;
+      } else {
+        keyOrigins.forEach((k: any, idx: number) => {
+          checkPageBreak(25);
+          const att = attestations[k.fingerprint];
+          const isAttested = Boolean(att);
+          const signerName = state.signerLabels?.[k.fingerprint] || k.label || 'Cosigner';
 
-    // =========================================================
-    // SECTION 2.5: TEMPORAL CONSTRAINTS (TIMELOCKS)
-    // =========================================================
-    const lockTime = tx?.lockTime || 0;
-    const hasRelative = tx?.hasRelativeTimelock || false;
-    const relativeVal = tx?.relativeTimelockValue;
+          // Line 1: Index, Name, Fingerprint & Status Badge
+          doc.setFontSize(9);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(0);
+          doc.text(`${idx + 1}. ${signerName} [${k.fingerprint}]`, 20, y);
 
-    if (lockTime > 0 || hasRelative) {
+          doc.setTextColor(
+            isAttested ? 16 : 150,
+            isAttested ? 185 : 150,
+            isAttested ? 129 : 150,
+          );
+          doc.text(att ? `ATTESTED (#${att.canonicalChecksum})` : 'PENDING', 190, y, {
+            align: 'right',
+          });
+          y += 4.5;
+
+          // Line 2: Derivation Path
+          doc.setFontSize(8);
+          doc.setFont('courier', 'normal');
+          doc.setTextColor(110);
+          doc.text(`Path: ${k.derivationPath}`, 24, y);
+          y += 4;
+
+          // Line 3: Complete, Untruncated Extended Public Key
+          doc.setFontSize(7);
+          doc.setTextColor(80);
+          doc.text(`Xpub: ${k.xpub}`, 24, y);
+          y += 7;
+        });
+      }
+      y += 10;
+    } else {
+      // =========================================================
+      // SECTION 2: TRANSACTION DATA
+      // =========================================================
+      checkPageBreak(50);
+      doc.setFontSize(14);
+      doc.setTextColor(0);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Transaction Data', 20, y);
+      y += 8;
+
+      if (tx) {
+        doc.setFontSize(10);
+        doc.setTextColor(50);
+        doc.setFont('helvetica', 'bold');
+        doc.text('Settlement Details:', 20, y);
+        y += 5;
+
+        doc.setFontSize(9);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(80);
+
+        doc.text(`Amount: ${(tx.amount / 100000000).toFixed(8)} BTC`, 20, y);
+        doc.text(`Network Fee: ${tx.fee.toLocaleString()} sats`, 85, y);
+        doc.text(`Size: ${tx.vBytes.toLocaleString()} vB`, 145, y);
+        y += 6;
+
+        doc.text(`Fee Rate: ${tx.feeRate.toFixed(2)} sats/vB`, 20, y);
+        doc.text(`Replace-By-Fee (RBF): ${tx.isRbfEnabled ? 'Enabled' : 'Disabled'}`, 85, y);
+        y += 10;
+      }
+
+      const txId = state.finalTxId;
+      if (txId) {
+        doc.setFontSize(10);
+        doc.setTextColor(50);
+        doc.setFont('helvetica', 'bold');
+        doc.text('Transaction ID (TXID):', 20, y);
+        y += 5;
+
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(0);
+        doc.text(String(txId), 20, y);
+        y += 8;
+
+        if (options?.explorerBaseUrl) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(10);
+          doc.setTextColor(50);
+          doc.text('Explorer Verification Link:', 20, y);
+          y += 5;
+
+          const baseUrl = options.explorerBaseUrl.replace(/\/$/, '');
+          const networkSubpath =
+            state.network === 'testnet' ? 'testnet/' : state.network === 'signet' ? 'signet/' : '';
+          const fullExplorerUrl = `${baseUrl}/${networkSubpath}tx/${txId}`;
+
+          doc.setFontSize(8);
+          doc.setFont('courier', 'normal');
+          doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
+
+          doc.textWithLink(fullExplorerUrl, 20, y, { url: fullExplorerUrl });
+          y += 12;
+        }
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(50);
+      doc.text('Raw Hex Data (Partial):', 20, y);
+      y += 5;
+
+      doc.setFontSize(8);
+      doc.setFont('courier', 'normal');
+      doc.setTextColor(80);
+
+      let partialHexDisplay = 'Not yet finalized';
+      if (finalHex) {
+        partialHexDisplay = `${finalHex.slice(0, 32)}...[${finalHex.length} bytes]...${finalHex.slice(-32)}`;
+      }
+
+      doc.text(partialHexDisplay, 20, y, { maxWidth: 170 });
+      doc.setFont('helvetica', 'normal');
+      y += 15;
+
+      // =========================================================
+      // SECTION 2.5: TEMPORAL CONSTRAINTS (TIMELOCKS)
+      // =========================================================
+      const lockTime = tx?.lockTime || 0;
+      const hasRelative = tx?.hasRelativeTimelock || false;
+      const relativeVal = tx?.relativeTimelockValue;
+
+      if (lockTime > 0 || hasRelative) {
+        checkPageBreak(30);
+        doc.setFontSize(14);
+        doc.setTextColor(0);
+        doc.setFont('helvetica', 'bold');
+        doc.text('Temporal Constraints (Timelocks)', 20, y);
+        y += 8;
+
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(50);
+
+        if (lockTime > 0) {
+          const isTimestamp = lockTime >= 500000000;
+          const lockDesc = isTimestamp
+            ? `Timestamp: ${new Date(lockTime * 1000).toUTCString()}`
+            : `Block Height: ${lockTime.toLocaleString()}`;
+
+          doc.text(`Absolute Timelock (CLTV): ${lockDesc}`, 20, y);
+          y += 6;
+        }
+
+        if (hasRelative && relativeVal) {
+          doc.text(`Relative Timelock (CSV): ${relativeVal} delay active`, 20, y);
+          y += 6;
+        }
+
+        y += 6;
+        doc.setDrawColor(200);
+        doc.setLineWidth(0.5);
+        doc.line(20, y, 190, y);
+        y += 10;
+      }
+
+      // =========================================================
+      // SECTION 3: SIGNER ACTIVITY
+      // =========================================================
       checkPageBreak(30);
       doc.setFontSize(14);
       doc.setTextColor(0);
       doc.setFont('helvetica', 'bold');
-      doc.text('Temporal Constraints (Timelocks)', 20, y);
-      y += 8;
+      doc.text('Signer Activity', 20, y);
+      y += 10;
 
       doc.setFontSize(10);
       doc.setFont('helvetica', 'normal');
-      doc.setTextColor(50);
 
-      if (lockTime > 0) {
-        const isTimestamp = lockTime >= 500000000;
-        const lockDesc = isTimestamp 
-          ? `Timestamp: ${new Date(lockTime * 1000).toUTCString()}` 
-          : `Block Height: ${lockTime.toLocaleString()}`;
-        
-        doc.text(`Absolute Timelock (CLTV): ${lockDesc}`, 20, y);
+      if (signers.length === 0) {
+        doc.setTextColor(150);
+        doc.text('No signers detected yet.', 20, y);
         y += 6;
-      }
+      } else {
+        signers.forEach((s, i) => {
+          checkPageBreak(15);
+          const status = s.signed ? 'SIGNED' : 'UNSIGNED';
+          const label = state.signerLabels?.[s.fingerprint];
 
-      if (hasRelative && relativeVal) {
-        doc.text(`Relative Timelock (CSV): ${relativeVal} delay active`, 20, y);
-        y += 6;
-      }
+          const displayName = label
+            ? `${label} (Fingerprint: ${s.fingerprint})`
+            : `Fingerprint: ${s.fingerprint}`;
 
-      y += 6;
-      doc.setDrawColor(200);
-      doc.setLineWidth(0.5);
-      doc.line(20, y, 190, y);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(0);
+          doc.text(`${i + 1}. ${displayName}`, 20, y);
+
+          doc.setTextColor(s.signed ? 16 : 150, s.signed ? 185 : 150, s.signed ? 129 : 150);
+          doc.text(status, 170, y, { align: 'right' });
+          y += 8;
+        });
+      }
       y += 10;
     }
-
-    // =========================================================
-    // SECTION 3: SIGNER ACTIVITY
-    // =========================================================
-    checkPageBreak(30);
-    doc.setFontSize(14);
-    doc.setTextColor(0);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Signer Activity', 20, y);
-    y += 10;
-
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-
-    if (signers.length === 0) {
-      doc.setTextColor(150);
-      doc.text('No signers detected yet.', 20, y);
-      y += 6;
-    } else {
-      signers.forEach((s, i) => {
-        checkPageBreak(15);
-        const status = s.signed ? 'SIGNED' : 'UNSIGNED';
-        const label = state.signerLabels?.[s.fingerprint];
-        
-        const displayName = label 
-          ? `${label} (Fingerprint: ${s.fingerprint})` 
-          : `Fingerprint: ${s.fingerprint}`;
-
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(0);
-        doc.text(`${i + 1}. ${displayName}`, 20, y);
-        
-        doc.setTextColor(s.signed ? 16 : 150, s.signed ? 185 : 150, s.signed ? 129 : 150);
-        doc.text(status, 170, y, { align: 'right' });
-        y += 8;
-      });
-    }
-    y += 10;
 
     // =========================================================
     // SECTION 4: ROOM PARTICIPANTS
@@ -594,229 +838,241 @@ export class RoomAuditor {
     }
     y += 10;
 
-    // =========================================================
-    // SECTION 6: INPUT VERIFICATION
-    // =========================================================
-    checkPageBreak(30);
-    doc.setFontSize(14);
-    doc.setTextColor(0);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Input Verification (Sources)', 20, y);
-    y += 6;
-
-    doc.setDrawColor(200);
-    doc.line(20, y, 190, y);
-    y += 5;
-
-    const inputs = tx?.inputsList || [];
-    const whitelist = state.whitelist || [];
-
-    if (inputs.length === 0) {
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(9);
-      doc.setTextColor(150);
-      doc.text('No input data parsed.', 20, y);
-      y += 16;
-    } else {
-      inputs.forEach((inpt, i) => {
-        checkPageBreak(35);
-        const isWhitelisted = whitelist.includes(inpt.address);
-        const amount = (inpt.amount / 100000000).toFixed(8);
-        const label = state.addressLabels?.[inpt.address];
-
-        const scriptTypeMap: Record<string, string> = {
-          P2TR: 'Taproot',
-          P2WSH: 'SegWit',
-          P2WPKH: 'SegWit',
-          P2SH: 'Nested-Segwit',
-          P2PKH: 'Legacy',
-        };
-        const readableType = scriptTypeMap[inpt.scriptType] || inpt.scriptType;
-        const rbfTag = inpt.isRbfEnabled ? ' • RBF Enabled' : '';
-
-        doc.setFontSize(9);
-        doc.setTextColor(0);
-        doc.setFont('helvetica', 'bold');
-        const headerTitle = label ? `${i + 1}. ${label} (${readableType}${rbfTag})` : `${i + 1}. ${readableType}${rbfTag}`;
-        doc.text(headerTitle, 20, y);
-        y += 5;
-
-        doc.setFontSize(8);
-        doc.setTextColor(100);
-        doc.setFont('courier', 'normal');
-        doc.text(`vOut: ${inpt.txId}:${inpt.vout}`, 20, y);
-        y += 4;
-
-        if (inpt.derivationPaths && inpt.derivationPaths.length > 0) {
-          inpt.derivationPaths.forEach((pathObj: any) => {
-            const formattedFingerprints = pathObj.fingerprints?.length 
-              ? `[Fingerprints: ${pathObj.fingerprints.join(', ')}]` 
-              : '';
-            
-            const typeLabel = pathObj.type ? ` (${pathObj.type})` : '';
-            const pathString = `Derivation Path: ${pathObj.path}${typeLabel} ${formattedFingerprints}`;
-            
-            const wrappedPath = doc.splitTextToSize(pathString, 170);
-            doc.text(wrappedPath, 20, y);
-            
-            y += (wrappedPath.length * 4);
-          });
-        }
-
-        doc.setTextColor(50);
-        this.printHighlightedAddress(doc, inpt.address, 20, y, brandColor);
-        y += 6;
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.setTextColor(0);
-        doc.text(`${amount} BTC`, 20, y);
-
-        if (whitelist.length === 0) {
-          doc.setTextColor(100);
-          doc.text('NO WHITELIST', 150, y);
-        } else if (isWhitelisted) {
-          doc.setTextColor(16, 185, 129);
-          doc.text('VERIFIED SOURCE', 150, y);
-        } else {
-          doc.setTextColor(220, 38, 38);
-          doc.text('UNVERIFIED', 150, y);
-        }
-
-        y += 12;
-      });
+    if (!isDescriptor) {
+      // =========================================================
+      // SECTION 6: INPUT VERIFICATION
+      // =========================================================
+      checkPageBreak(30);
+      doc.setFontSize(14);
+      doc.setTextColor(0);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Input Verification (Sources)', 20, y);
+      y += 6;
 
       doc.setDrawColor(200);
       doc.line(20, y, 190, y);
-      y += 8;
+      y += 5;
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor(100);
-      doc.text(`Total Inputs: ${inputs.length}`, 20, y);
-      y += 15;
-    }
+      const inputs = tx?.inputsList || [];
+      const whitelist = state.whitelist || [];
 
-    // =========================================================
-    // SECTION 7: OUTPUT VERIFICATION
-    // =========================================================
-    checkPageBreak(30);
-    doc.setFontSize(14);
-    doc.setTextColor(0);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Output Verification', 20, y);
-    y += 6;
-
-    doc.setDrawColor(200);
-    doc.line(20, y, 190, y);
-    y += 5;
-
-    const outputs = tx?.outputs || [];
-
-    if (outputs.length === 0) {
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(9);
-      doc.setTextColor(150);
-      doc.text('No output data available yet.', 20, y);
-      y += 6;
-    } else {
-      outputs.forEach((out, i) => {
-        checkPageBreak(35);
-        const isWhitelisted = whitelist.includes(out.address);
-        const amount = (out.amount / 100000000).toFixed(8);
-        const label = state.addressLabels?.[out.address];
-
-        const scriptTypeMap: Record<string, string> = {
-          P2TR: 'Taproot',
-          P2WSH: 'SegWit',
-          P2WPKH: 'SegWit',
-          P2SH: 'Nested-Segwit',
-          P2PKH: 'Legacy',
-        };
-        const readableType = scriptTypeMap[out.scriptType] || out.scriptType;
-
+      if (inputs.length === 0) {
+        doc.setFont('helvetica', 'italic');
         doc.setFontSize(9);
-        doc.setTextColor(0);
-        doc.setFont('helvetica', 'bold');
-        const headerTitle = label ? `${i + 1}. ${label} (${readableType})` : `${i + 1}. ${readableType}`;
-        doc.text(headerTitle, 20, y);
-        y += 5;
+        doc.setTextColor(150);
+        doc.text('No input data parsed.', 20, y);
+        y += 16;
+      } else {
+        inputs.forEach((inpt, i) => {
+          checkPageBreak(35);
+          const isWhitelisted = whitelist.includes(inpt.address);
+          const amount = (inpt.amount / 100000000).toFixed(8);
+          const label = state.addressLabels?.[inpt.address];
 
-        if (out.derivationPaths && out.derivationPaths.length > 0) {
+          const scriptTypeMap: Record<string, string> = {
+            P2TR: 'Taproot',
+            P2WSH: 'SegWit',
+            P2WPKH: 'SegWit',
+            P2SH: 'Nested-Segwit',
+            P2PKH: 'Legacy',
+          };
+          const readableType = scriptTypeMap[inpt.scriptType] || inpt.scriptType;
+          const rbfTag = inpt.isRbfEnabled ? ' • RBF Enabled' : '';
+
+          doc.setFontSize(9);
+          doc.setTextColor(0);
+          doc.setFont('helvetica', 'bold');
+          const headerTitle = label
+            ? `${i + 1}. ${label} (${readableType}${rbfTag})`
+            : `${i + 1}. ${readableType}${rbfTag}`;
+          doc.text(headerTitle, 20, y);
+          y += 5;
+
           doc.setFontSize(8);
           doc.setTextColor(100);
           doc.setFont('courier', 'normal');
-          out.derivationPaths.forEach((pathObj: any) => {
-            const formattedFingerprints = pathObj.fingerprints?.length 
-              ? `[Fingerprints: ${pathObj.fingerprints.join(', ')}]` 
-              : '';
-            
-            const typeLabel = pathObj.type ? ` (${pathObj.type})` : '';
-            const pathString = `Derivation Path: ${pathObj.path}${typeLabel} ${formattedFingerprints}`;
-            
-            const wrappedPath = doc.splitTextToSize(pathString, 170);
-            doc.text(wrappedPath, 20, y);
-            
-            y += (wrappedPath.length * 4);
-          });
-        }
+          doc.text(`vOut: ${inpt.txId}:${inpt.vout}`, 20, y);
+          y += 4;
 
-        doc.setFontSize(8);
-        doc.setTextColor(50);
-        doc.setFont('courier', 'normal');
-        this.printHighlightedAddress(doc, out.address, 20, y, brandColor);
-        y += 6;
+          if (inpt.derivationPaths && inpt.derivationPaths.length > 0) {
+            inpt.derivationPaths.forEach((pathObj: any) => {
+              const formattedFingerprints = pathObj.fingerprints?.length
+                ? `[Fingerprints: ${pathObj.fingerprints.join(', ')}]`
+                : '';
 
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.setTextColor(0);
-        doc.text(`${amount} BTC`, 20, y);
+              const typeLabel = pathObj.type ? ` (${pathObj.type})` : '';
+              const pathString = `Derivation Path: ${pathObj.path}${typeLabel} ${formattedFingerprints}`;
 
-        if (whitelist.length === 0) {
-          doc.setTextColor(100);
-          doc.text('NO WHITELIST', 150, y);
-        } else if (out.isChange) {
-          doc.setTextColor(245, 158, 11);
-          doc.text('CHANGE (VERIFIED)', 150, y);
-        } else if (isWhitelisted) {
-          doc.setTextColor(16, 185, 129);
-          doc.text('VERIFIED DESTINATION', 150, y);
-        } else {
-          doc.setTextColor(220, 38, 38);
-          doc.text('UNVERIFIED', 150, y);
-        }
+              const wrappedPath = doc.splitTextToSize(pathString, 170);
+              doc.text(wrappedPath, 20, y);
 
-        y += 12;
-      });
+              y += wrappedPath.length * 4;
+            });
+          }
+
+          doc.setTextColor(50);
+          this.printHighlightedAddress(doc, inpt.address, 20, y, brandColor);
+          y += 6;
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.setTextColor(0);
+          doc.text(`${amount} BTC`, 20, y);
+
+          if (whitelist.length === 0) {
+            doc.setTextColor(100);
+            doc.text('NO WHITELIST', 150, y);
+          } else if (isWhitelisted) {
+            doc.setTextColor(16, 185, 129);
+            doc.text('VERIFIED SOURCE', 150, y);
+          } else {
+            doc.setTextColor(220, 38, 38);
+            doc.text('UNVERIFIED', 150, y);
+          }
+
+          y += 12;
+        });
+
+        doc.setDrawColor(200);
+        doc.line(20, y, 190, y);
+        y += 8;
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.setTextColor(100);
+        doc.text(`Total Inputs: ${inputs.length}`, 20, y);
+        y += 15;
+      }
+
+      // =========================================================
+      // SECTION 7: OUTPUT VERIFICATION
+      // =========================================================
+      checkPageBreak(30);
+      doc.setFontSize(14);
+      doc.setTextColor(0);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Output Verification', 20, y);
+      y += 6;
 
       doc.setDrawColor(200);
       doc.line(20, y, 190, y);
-      y += 8;
+      y += 5;
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor(100);
-      doc.text(`Total Outputs: ${outputs.length}`, 20, y);
-      y += 15;
+      const outputs = tx?.outputs || [];
+
+      if (outputs.length === 0) {
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(9);
+        doc.setTextColor(150);
+        doc.text('No output data available yet.', 20, y);
+        y += 6;
+      } else {
+        outputs.forEach((out, i) => {
+          checkPageBreak(35);
+          const isWhitelisted = whitelist.includes(out.address);
+          const amount = (out.amount / 100000000).toFixed(8);
+          const label = state.addressLabels?.[out.address];
+
+          const scriptTypeMap: Record<string, string> = {
+            P2TR: 'Taproot',
+            P2WSH: 'SegWit',
+            P2WPKH: 'SegWit',
+            P2SH: 'Nested-Segwit',
+            P2PKH: 'Legacy',
+          };
+          const readableType = scriptTypeMap[out.scriptType] || out.scriptType;
+
+          doc.setFontSize(9);
+          doc.setTextColor(0);
+          doc.setFont('helvetica', 'bold');
+          const headerTitle = label
+            ? `${i + 1}. ${label} (${readableType})`
+            : `${i + 1}. ${readableType}`;
+          doc.text(headerTitle, 20, y);
+          y += 5;
+
+          if (out.derivationPaths && out.derivationPaths.length > 0) {
+            doc.setFontSize(8);
+            doc.setTextColor(100);
+            doc.setFont('courier', 'normal');
+            out.derivationPaths.forEach((pathObj: any) => {
+              const formattedFingerprints = pathObj.fingerprints?.length
+                ? `[Fingerprints: ${pathObj.fingerprints.join(', ')}]`
+                : '';
+
+              const typeLabel = pathObj.type ? ` (${pathObj.type})` : '';
+              const pathString = `Derivation Path: ${pathObj.path}${typeLabel} ${formattedFingerprints}`;
+
+              const wrappedPath = doc.splitTextToSize(pathString, 170);
+              doc.text(wrappedPath, 20, y);
+
+              y += wrappedPath.length * 4;
+            });
+          }
+
+          doc.setFontSize(8);
+          doc.setTextColor(50);
+          doc.setFont('courier', 'normal');
+          this.printHighlightedAddress(doc, out.address, 20, y, brandColor);
+          y += 6;
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.setTextColor(0);
+          doc.text(`${amount} BTC`, 20, y);
+
+          if (whitelist.length === 0) {
+            doc.setTextColor(100);
+            doc.text('NO WHITELIST', 150, y);
+          } else if (out.isChange) {
+            doc.setTextColor(245, 158, 11);
+            doc.text('CHANGE (VERIFIED)', 150, y);
+          } else if (isWhitelisted) {
+            doc.setTextColor(16, 185, 129);
+            doc.text('VERIFIED DESTINATION', 150, y);
+          } else {
+            doc.setTextColor(220, 38, 38);
+            doc.text('UNVERIFIED', 150, y);
+          }
+
+          y += 12;
+        });
+
+        doc.setDrawColor(200);
+        doc.line(20, y, 190, y);
+        y += 8;
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.setTextColor(100);
+        doc.text(`Total Outputs: ${outputs.length}`, 20, y);
+        y += 15;
+      }
     }
 
     // =========================================================
     // SECTION 8: MULTI-PAGE STAMPING (WATERMARK & LEGAL FOOTERS)
     // =========================================================
     const totalPages = (doc as any).internal.getNumberOfPages();
-    const pageWidth = doc.internal.pageSize.getWidth();   
-    const pageHeight = doc.internal.pageSize.getHeight(); 
-    const centerX = pageWidth / 2;                        
-    const centerY = pageHeight / 2;                       
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const centerX = pageWidth / 2;
+    const centerY = pageHeight / 2;
 
     let footerDisclaimer = '';
     if (isCommunity) {
       footerDisclaimer =
         'NOTICE: Generated on an unlicensed community node. Host attestation is unverified for commercial compliance.';
     } else if (tier === 'ENTERPRISE') {
-      const licenseeName = license?.payload?.licensee || (state as any).licensee || options?.brandName || 'Enterprise Licensee';
+      const licenseeName =
+        license?.payload?.licensee ||
+        (state as any).licensee ||
+        options?.brandName ||
+        'Enterprise Licensee';
       const reg = license?.payload?.registration ? ` (No. ${license.payload.registration})` : '';
-      const office = license?.payload?.registeredOffice ? ` • ${license.payload.registeredOffice}` : '';
+      const office = license?.payload?.registeredOffice
+        ? ` • ${license.payload.registeredOffice}`
+        : '';
       footerDisclaimer = `© 2026 ${licenseeName}${reg}${office} • Certified Commercial Attestation`;
     } else {
       footerDisclaimer =
@@ -892,9 +1148,38 @@ export class RoomAuditor {
       prefix = options.brandName.replace(/\s+/g, '');
     }
 
-    const filename = `${prefix}_Audit_${dateStr}_Room-${shortId}_Tx-${txSuffix}.pdf`;
+    const artifactSuffix = isDescriptor
+      ? `Desc-${
+          state.canonicalDescriptor || state.descriptor
+            ? DescriptorUtils.getChecksum((state.canonicalDescriptor || state.descriptor)!)
+            : 'Pending'
+        }`
+      : `Tx-${state.finalTxId ? state.finalTxId.slice(0, 8) : 'Pending'}`;
+
+    const filename = `${prefix}_Audit_${dateStr}_Room-${shortId}_${artifactSuffix}.pdf`;
 
     return { doc, filename };
+  }
+
+  private static getDescriptorFirstAddress(state: RoomState): string | null {
+    const activeDesc = state.canonicalDescriptor || state.descriptor;
+    if (!activeDesc || !state.descriptorPolicy || state.descriptorPolicy.scriptType === 'custom') {
+      return null;
+    }
+
+    const mergedKeys = new Map<string, any>();
+    for (const extracted of DescriptorUtils.extractKeyOrigins(activeDesc)) {
+      mergedKeys.set(extracted.fingerprint.toLowerCase(), extracted);
+    }
+    for (const [fp, rec] of Object.entries(state.keyOrigins || {})) {
+      mergedKeys.set(fp.toLowerCase(), rec);
+    }
+
+    return DescriptorUtils.deriveFirstReceiveAddress(
+      state.descriptorPolicy,
+      Array.from(mergedKeys.values()),
+      state.network || 'bitcoin',
+    );
   }
 
   /**
@@ -933,26 +1218,26 @@ export class RoomAuditor {
   static async verifyOfflineIntegrity(
     auditLogCsv: string,
     finalTxHex: string,
-    expectedAnchor: string
+    expectedAnchor: string,
   ): Promise<{ anchor: string; isValid: boolean }> {
     const lines = auditLogCsv.trim().split('\n');
-    
-    // Filter out the metadata headers (#) and the CSV column header
-    const dataLines = lines.filter(line => !line.startsWith('#') && !line.startsWith('Timestamp'));
 
-    const logStrings = dataLines.map(line => {
+    // Filter out the metadata headers (#) and the CSV column header
+    const dataLines = lines.filter((line) => !line.startsWith('#') && !line.startsWith('Timestamp'));
+
+    const logStrings = dataLines.map((line) => {
       const rowRegex = /^([^,]+),"((?:[^"]|"")*)","((?:[^"]|"")*)","((?:[^"]|"")*)"$/;
       const match = line.match(rowRegex);
-      
+
       if (match) {
-         const time = match[1];
-         const event = match[2].replace(/""/g, '"');
-         const user = match[3].replace(/""/g, '"');
-         const detail = match[4].replace(/""/g, '"');
-         
-         return `${time}|${event}|${user}|${detail}`;
+        const time = match[1];
+        const event = match[2].replace(/""/g, '"');
+        const user = match[3].replace(/""/g, '"');
+        const detail = match[4].replace(/""/g, '"');
+
+        return `${time}|${event}|${user}|${detail}`;
       }
-      return ''; 
+      return '';
     });
 
     const payload = logStrings.join('') + finalTxHex.trim();
@@ -971,6 +1256,13 @@ export class RoomAuditor {
     };
   }
 
+  private static getAnchorArtifact(state: RoomState): string | null {
+    if (state.roomType === 'descriptor') {
+      return state.canonicalDescriptor || state.descriptor || null;
+    }
+    return state.finalTxHex || null;
+  }
+
   /**
    * Verifies that the current audit log and transaction hex match a previously issued forensic anchor.
    * @param state - The finalized RoomState to verify.
@@ -982,14 +1274,13 @@ export class RoomAuditor {
     state: RoomState,
     expectedAnchor: string,
   ): Promise<{ anchor: string; isValid: boolean }> {
-    if (!state.finalTxHex || !state.auditLog) {
+    const artifact = this.getAnchorArtifact(state);
+    if (!artifact || !state.auditLog) {
       throw new Error('Room not finalized or audit log missing');
     }
 
-    const calculatedAnchor = await this.calculateForensicAnchor(state.auditLog, state.finalTxHex);
-    const isValid = calculatedAnchor === expectedAnchor;
-
-    return { anchor: calculatedAnchor, isValid };
+    const calculatedAnchor = await this.calculateForensicAnchor(state.auditLog, artifact);
+    return { anchor: calculatedAnchor, isValid: calculatedAnchor === expectedAnchor };
   }
 
   /**
@@ -1001,10 +1292,11 @@ export class RoomAuditor {
   static async getIntegrityReport(
     state: RoomState,
   ): Promise<{ anchor: string; timestamp: string }> {
-    if (!state.finalTxHex || !state.auditLog) throw new Error('Room not finalized');
+    const artifact = this.getAnchorArtifact(state);
+    if (!artifact || !state.auditLog) throw new Error('Room not finalized');
 
     return {
-      anchor: await this.calculateForensicAnchor(state.auditLog, state.finalTxHex),
+      anchor: await this.calculateForensicAnchor(state.auditLog, artifact),
       timestamp: new Date().toISOString(),
     };
   }
@@ -1016,7 +1308,7 @@ export class RoomAuditor {
    */
   static extractLicenseTokenFromCsv(auditLogCsv: string): string | null {
     if (!auditLogCsv) return null;
-    
+
     // Search the CSV header block for the License-Token key
     const match = auditLogCsv.match(/^#\s*License-Token:\s*(srl_[A-Za-z0-9_-]+)/m);
     return match ? match[1] : null;
@@ -1025,7 +1317,13 @@ export class RoomAuditor {
   /**
    * Prints an address with a highlighted prefix and checksum, matching the UI.
    */
-  private static printHighlightedAddress(doc: any, address: string, startX: number, y: number, brandColor: [number, number, number]) {
+  private static printHighlightedAddress(
+    doc: any,
+    address: string,
+    startX: number,
+    y: number,
+    brandColor: [number, number, number],
+  ) {
     if (!address || address.length < 14) {
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(150, 150, 150);
@@ -1040,13 +1338,13 @@ export class RoomAuditor {
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...brandColor);
     doc.text(prefix, startX, y);
-    
+
     let currentX = startX + doc.getTextWidth(prefix) + 0.5;
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(150, 150, 150);
     doc.text(body, currentX, y);
-    
+
     currentX += doc.getTextWidth(body) + 0.5;
 
     doc.setFont('helvetica', 'bold');

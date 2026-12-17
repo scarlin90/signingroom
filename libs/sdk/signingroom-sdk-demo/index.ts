@@ -94,8 +94,8 @@ async function runDemo() {
   await sleep(1500);
 
   const signerRole = await coordinatorClient.generateAndRegisterRole({
-    canUploadSignature: true,
-    canExportPsbt: true,
+    canContribute: true,
+    canExportPayload: true,
     canExportAudit: false,
     canViewDetails: true,
     canViewSigners: true,
@@ -104,8 +104,8 @@ async function runDemo() {
   console.log(`\n   [Generated] Standard Signer Role`);
 
   const blindSignerRole = await coordinatorClient.generateAndRegisterRole({
-    canUploadSignature: true,
-    canExportPsbt: true,
+    canContribute: true,
+    canExportPayload: true,
     canExportAudit: false,
     canViewDetails: false,
     canViewSigners: false,
@@ -114,8 +114,8 @@ async function runDemo() {
   console.log(`   [Generated] Blind Signer Role`);
 
   const observerRole = await coordinatorClient.generateAndRegisterRole({
-    canUploadSignature: false,
-    canExportPsbt: false,
+    canContribute: false,
+    canExportPayload: false,
     canExportAudit: true,
     canViewDetails: true,
     canViewSigners: true,
@@ -124,8 +124,8 @@ async function runDemo() {
   console.log(`   [Generated] Observer Role`);
 
   const fullAccessRole = await coordinatorClient.generateAndRegisterRole({
-    canUploadSignature: true,
-    canExportPsbt: true,
+    canContribute: true,
+    canExportPayload: true,
     canExportAudit: true,
     canViewDetails: true,
     canViewSigners: true,

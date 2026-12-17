@@ -86,8 +86,8 @@ function isValidBlindedKey(key: unknown): key is string {
 
 export interface RoleConstraints {
     tokenId?: string;
-    canUploadSignature: boolean;
-    canExportPsbt: boolean;
+    canContribute: boolean;
+    canExportPayload: boolean;
     canExportAudit: boolean;
 }
 
@@ -108,7 +108,7 @@ interface SessionData {
     lastMsgTime: number;
     ip: string;
     encryptedDisplayName?: string;
-    constraints?: { canUploadSignature: boolean };
+    constraints?: { canContribute: boolean };
     meta?: MessageMetadata;
 }
 
@@ -249,7 +249,7 @@ app.use('/*', async (c, next) => {
 app.get('/api/health', (c) => {
     return c.json({
         status: 'healthy',
-        version: '4.2.5',
+        version: '5.0.0',
         timestamp: Date.now(),
     });
 });
@@ -282,10 +282,27 @@ app.post('/api/room', async (c) => {
         return c.json({ error: 'Invalid JSON payload.' }, 400);
     }
 
-    const { roomId, expectedPass, encryptedPsbt, network, adminToken, protocolVersion, roleTokens, licenseToken, protocol } = body;
+    const {
+        roomId,
+        expectedPass,
+        encryptedPsbt,
+        encryptedDescriptor,
+        encryptedDescriptorPolicy,
+        network,
+        adminToken,
+        protocolVersion,
+        roleTokens,
+        licenseToken,
+        protocol,
+        roomType = 'psbt',
+    } = body;
 
     if (typeof roomId !== 'string' || roomId.trim().length < 8 || roomId.trim().length > 64) {
         return c.json({ error: 'Invalid or missing roomId.' }, 400);
+    }
+
+    if (roomType !== 'psbt' && roomType !== 'descriptor') {
+        return c.json({ error: 'Invalid roomType. Expected "psbt" or "descriptor".' }, 400);
     }
 
     const attestedLicense = await verifyServerLicense(licenseToken, origin || referer);
@@ -300,13 +317,16 @@ app.post('/api/room', async (c) => {
                 roomId,
                 expectedPass,
                 encryptedPsbt,
+                encryptedDescriptor,
+                encryptedDescriptorPolicy,
                 adminToken,
                 network,
                 protocolVersion,
                 roleTokens,
                 attestedLicense,
                 licenseToken,
-                protocol
+                protocol,
+                roomType,
             }),
         }),
     );
@@ -486,6 +506,8 @@ export class SigningRoom implements DurableObject {
                 roomId,
                 expectedPass,
                 encryptedPsbt,
+                encryptedDescriptor,
+                encryptedDescriptorPolicy,
                 adminToken,
                 network,
                 protocolVersion,
@@ -495,10 +517,14 @@ export class SigningRoom implements DurableObject {
                 attestedLicense,
                 licenseToken,
                 protocol,
+                roomType = 'psbt',
             } = body;
 
-            // Validate presence, type, and minimum length of roomId, expectedPass, adminToken, and encryptedPsbt
+            const isPsbtRoom = roomType === 'psbt';
+            const isDescriptorRoom = roomType === 'descriptor';
+
             if (
+                (!isPsbtRoom && !isDescriptorRoom) ||
                 typeof roomId !== 'string' ||
                 roomId.trim().length < 8 ||
                 roomId.trim().length > 64 ||
@@ -508,11 +534,10 @@ export class SigningRoom implements DurableObject {
                 typeof adminToken !== 'string' ||
                 adminToken.trim().length < 24 ||
                 adminToken.trim().length > 512 ||
-                typeof encryptedPsbt !== 'string' ||
-                encryptedPsbt.trim().length < 16
+                (isPsbtRoom && (typeof encryptedPsbt !== 'string' || encryptedPsbt.trim().length < 16))
             ) {
                 return new Response(
-                    'Bad Request: Invalid or missing roomId, expectedPass, adminToken, or encryptedPsbt.',
+                    'Bad Request: Invalid or missing roomId, expectedPass, adminToken, or initial payload.',
                     { status: 400 },
                 );
             }
@@ -538,13 +563,22 @@ export class SigningRoom implements DurableObject {
             this.roomState = {
                 roomId,
                 expectedPass,
-                protocol: protocol || 'standard',
-                transientPsbt: protocol === 'musig2' ? encryptedPsbt : null,
-                encryptedPsbt: protocol === 'musig2' ? null : encryptedPsbt,
+                roomType,
+                protocol: isPsbtRoom ? (protocol || 'standard') : 'descriptor',
+                transientPsbt: isPsbtRoom && protocol === 'musig2' ? encryptedPsbt : null,
+                encryptedPsbt: isPsbtRoom && protocol !== 'musig2' ? encryptedPsbt : null,
                 nonces: {},
                 nonceOwners: {},
                 signatures: {},
                 signatureOwners: {},
+                // Descriptor room state
+                keyOrigins: {},
+                keyOriginOwners: {},
+                encryptedDescriptor: isDescriptorRoom ? (encryptedDescriptor || null) : null,
+                encryptedDescriptorPolicy: isDescriptorRoom ? (encryptedDescriptorPolicy || null) : null,
+                encryptedCanonicalDescriptor: null,
+                attestations: {},
+                attestationOwners: {},
                 createdAt: now,
                 adminToken: secureStoredHash,
                 expiresAt: now + ttlSeconds * 1000,
@@ -794,7 +828,7 @@ export class SigningRoom implements DurableObject {
 
         this.broadcastConnections();
 
-        const { adminToken, roleTokens, signatures, signatureOwners, nonces, nonceOwners, logCounts, ...safeRoomState } = this.roomState;
+        const { adminToken, roleTokens, signatures, signatureOwners, nonces, nonceOwners, keyOriginOwners, attestationOwners, logCounts, ...safeRoomState } = this.roomState;
 
         webSocket.send(
             JSON.stringify({
@@ -870,11 +904,18 @@ export class SigningRoom implements DurableObject {
                         );
                     }
 
-                    if ((msg.type === 'UPLOAD_PARTIAL' || msg.type === 'UPLOAD_NONCE') && session.constraints.canUploadSignature === false) {
+                    const UPLOAD_ROUTES = new Set([
+                        'UPLOAD_PARTIAL',
+                        'UPLOAD_NONCE',
+                        'UPLOAD_KEY_ORIGIN',
+                        'ATTEST_DESCRIPTOR',
+                    ]);
+
+                    if (UPLOAD_ROUTES.has(msg.type) && session.constraints.canContribute === false) {
                         return webSocket.send(
                             JSON.stringify({
                                 type: 'ERROR_POLICY_VIOLATION',
-                                message: 'Your assigned role restricts signature uploads.',
+                                message: 'Your assigned role restricts uploads in this room.',
                             }),
                         );
                     }
@@ -962,7 +1003,7 @@ export class SigningRoom implements DurableObject {
                     if (this.roomState?.roleTokens && this.roomState.roleTokens[tokenHash]) {
                         const roleData = this.roomState.roleTokens[tokenHash];
 
-                        this.sessions.set(webSocket, { ...session!, constraints: { canUploadSignature: roleData.canUpload } });
+                        this.sessions.set(webSocket, { ...session!, constraints: { canContribute: roleData.canUpload } });
 
                         webSocket.send(JSON.stringify({ 
                             type: 'CONSTRAINT_UPDATE', 
@@ -1145,6 +1186,134 @@ export class SigningRoom implements DurableObject {
 
                 await this.log(msg.encryptedLogBlob, session);
                 this.broadcast({ type: 'NEW_PARTIAL_DATA', data: msg.data, fingerprint: msg.fingerprint, sessionId: session?.id });
+            }
+
+            // Descriptor Room - Upload Key Origin / Xpub
+            if (msg.type === 'UPLOAD_KEY_ORIGIN') {
+                if (this.roomState.roomType !== 'descriptor') {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Not a descriptor room.' }));
+                }
+                if (!isValidBlindedKey(msg.fingerprint)) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Invalid fingerprint format.' }));
+                }
+                if (typeof msg.data?.encryptedData !== 'string' || msg.data.encryptedData.length > 65536) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Invalid or oversized key origin payload.' }));
+                }
+
+                if (!this.roomState.keyOrigins) this.roomState.keyOrigins = {};
+                if (!this.roomState.keyOriginOwners) this.roomState.keyOriginOwners = {};
+
+                const isNew = !this.roomState.keyOrigins[msg.fingerprint];
+                const existingOwner = this.roomState.keyOriginOwners[msg.fingerprint];
+
+                if (!isNew && existingOwner && existingOwner !== session.id && session.role !== 'admin') {
+                    return webSocket.send(
+                        JSON.stringify({
+                            type: 'ERROR_POLICY_VIOLATION',
+                            message: 'Key origin slot already claimed by another participant session.',
+                        }),
+                    );
+                }
+
+                if (isNew && Object.keys(this.roomState.keyOrigins).length >= getConfig(this.env, 'MAX_SIGNATURES')) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Key origin limit reached.' }));
+                }
+
+                this.roomState.keyOrigins[msg.fingerprint] = msg.data.encryptedData;
+                this.roomState.keyOriginOwners[msg.fingerprint] = session.id;
+                await this.saveRoomState();
+
+                await this.log(msg.encryptedLogBlob, session);
+                this.broadcast({
+                    type: 'KEY_ORIGIN_UPDATED',
+                    fingerprint: msg.fingerprint,
+                    data: msg.data,
+                    sessionId: session.id,
+                });
+            }
+
+            // Descriptor Room - Publish Candidate & Canonical Descriptor (Admin Only)
+            if (msg.type === 'PUBLISH_DESCRIPTOR' && session?.role === 'admin') {
+                if (this.roomState.roomType !== 'descriptor') {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Not a descriptor room.' }));
+                }
+                if (typeof msg.encryptedDescriptor !== 'string' || msg.encryptedDescriptor.length > 524288) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Invalid or oversized descriptor payload.' }));
+                }
+                if (msg.encryptedCanonicalDescriptor && msg.encryptedCanonicalDescriptor.length > 524288) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Canonical descriptor payload too large.' }));
+                }
+
+                this.roomState.encryptedDescriptor = msg.encryptedDescriptor;
+                this.roomState.encryptedCanonicalDescriptor = msg.encryptedCanonicalDescriptor || null;
+                // Invalidate prior attestations whenever a new descriptor is published
+                this.roomState.attestations = {};
+                this.roomState.attestationOwners = {};
+                await this.saveRoomState();
+
+                await this.log(msg.encryptedLogBlob, session);
+                this.broadcast({
+                    type: 'DESCRIPTOR_PUBLISHED',
+                    encryptedDescriptor: this.roomState.encryptedDescriptor,
+                    encryptedCanonicalDescriptor: this.roomState.encryptedCanonicalDescriptor,
+                });
+            }
+
+            // Descriptor Room - Attest to Published Descriptor
+            if (msg.type === 'ATTEST_DESCRIPTOR') {
+                if (this.roomState.roomType !== 'descriptor') {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Not a descriptor room.' }));
+                }
+                if (!this.roomState.encryptedDescriptor) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'No descriptor published yet.' }));
+                }
+                if (!isValidBlindedKey(msg.fingerprint)) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Invalid fingerprint format.' }));
+                }
+                if (typeof msg.data?.encryptedData !== 'string' || msg.data.encryptedData.length > 65536) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Invalid or oversized attestation payload.' }));
+                }
+
+                const keyOwner = this.roomState.keyOriginOwners?.[msg.fingerprint];
+                if (keyOwner && keyOwner !== session.id) {
+                    return webSocket.send(
+                        JSON.stringify({
+                            type: 'ERROR_POLICY_VIOLATION',
+                            message: 'Only the participant session that uploaded this key origin can attest for it.',
+                        }),
+                    );
+                }
+
+                if (!this.roomState.attestations) this.roomState.attestations = {};
+                if (!this.roomState.attestationOwners) this.roomState.attestationOwners = {};
+
+                const isNew = !this.roomState.attestations[msg.fingerprint];
+                const existingOwner = this.roomState.attestationOwners[msg.fingerprint];
+
+                if (!isNew && existingOwner && existingOwner !== session.id && session.role !== 'admin') {
+                    return webSocket.send(
+                        JSON.stringify({
+                            type: 'ERROR_POLICY_VIOLATION',
+                            message: 'Attestation slot already claimed by another participant session.',
+                        }),
+                    );
+                }
+
+                if (isNew && Object.keys(this.roomState.attestations).length >= getConfig(this.env, 'MAX_SIGNATURES')) {
+                    return webSocket.send(JSON.stringify({ type: 'ERROR', message: 'Attestation limit reached.' }));
+                }
+
+                this.roomState.attestations[msg.fingerprint] = msg.data.encryptedData;
+                this.roomState.attestationOwners[msg.fingerprint] = session.id;
+                await this.saveRoomState();
+
+                await this.log(msg.encryptedLogBlob, session);
+                this.broadcast({
+                    type: 'DESCRIPTOR_ATTESTED',
+                    fingerprint: msg.fingerprint,
+                    data: msg.data,
+                    sessionId: session.id,
+                });
             }
 
             // Destroy Room (Admin Only)
