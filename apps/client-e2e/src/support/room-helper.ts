@@ -77,7 +77,9 @@ export async function joinRoomFromLink(page: Page, link: string, autoReveal = tr
   }
 
   await expect(roomPage.activeIndicator).toBeVisible();
-  await expect(roomPage.page.getByText('Transaction Proposal')).toBeVisible();
+  await expect(
+    roomPage.page.getByText(/Transaction Proposal|Descriptor Proposal/i),
+  ).toBeVisible();
   await expect(roomPage.connectionLostBanner).toBeHidden();
 
   return roomPage;

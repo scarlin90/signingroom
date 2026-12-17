@@ -1015,4 +1015,263 @@ describe('RelayClient', () => {
       errSpy.mockRestore();
     });
   });
+
+  describe('Descriptor Room Operations & Sync', () => {
+    it('should emit DECRYPTION_ERROR if descriptor frames arrive without an active encryption key', async () => {
+      client.connect('wss://relay');
+      const ws = MockWebSocket.lastInstance!;
+      client.setKey(null);
+
+      const errors: string[] = [];
+      client.events.on('DECRYPTION_ERROR').subscribe((e) => errors.push(e.payload));
+
+      await ws.onmessage!({ data: JSON.stringify({ encryptedDescriptor: 'enc-desc' }) });
+      await ws.onmessage!({ data: JSON.stringify({ type: 'KEY_ORIGIN_UPDATED' }) });
+      await ws.onmessage!({ data: JSON.stringify({ type: 'DESCRIPTOR_PUBLISHED' }) });
+      await ws.onmessage!({ data: JSON.stringify({ type: 'DESCRIPTOR_ATTESTED' }) });
+
+      expect(errors).toHaveLength(4);
+    });
+
+    it('should short-circuit outbound descriptor methods when encryptionKey is null', async () => {
+      client.connect('wss://relay');
+      const ws = MockWebSocket.lastInstance!;
+      ws.readyState = MockWebSocket.OPEN;
+      client.setKey(null);
+
+      await client.uploadKeyOrigin(
+        { fingerprint: 'aabbccdd', derivationPath: "48'/1'/0'/2'", xpub: 'tpub1' },
+        'Alice',
+      );
+      await client.publishDescriptor('wsh(sortedmulti(2,...))', 'wsh(sortedmulti(2,...))#abcd1234', 'Alice');
+      await client.attestDescriptor(
+        { fingerprint: 'aabbccdd', canonicalChecksum: 'abcd1234', verifiedAt: 1000 },
+        'Alice',
+      );
+
+      expect(ws.send).not.toHaveBeenCalled();
+    });
+
+    it('should encrypt, blind fingerprints, and send UPLOAD_KEY_ORIGIN, PUBLISH_DESCRIPTOR, and ATTEST_DESCRIPTOR', async () => {
+      await client.joinRoom('wss://relay', 'room-desc', 'key', '2.0.0');
+      const ws = MockWebSocket.lastInstance!;
+      ws.readyState = MockWebSocket.OPEN;
+
+      const record = {
+        fingerprint: 'AABBCCDD',
+        derivationPath: "48'/1'/0'/2'",
+        xpub: 'tpubD6NzVbkrYhZ4X...',
+        label: 'Ledger',
+      };
+      await client.uploadKeyOrigin(record, 'Alice');
+
+      expect(client.blindFingerprintMap.get('blinded-aabbccdd-key')).toBe('aabbccdd');
+      expect(mockCrypto.encrypt).toHaveBeenCalledWith(
+        JSON.stringify({ ...record, fingerprint: 'aabbccdd' }),
+        'key',
+        'room:room-desc|field:key_origin:blinded-aabbccdd-key',
+      );
+      expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"type":"UPLOAD_KEY_ORIGIN"'));
+
+      // Publish with canonicalDescriptor
+      await client.publishDescriptor('raw-desc', 'canonical-desc#12345678', 'Alice');
+      expect(mockCrypto.encrypt).toHaveBeenCalledWith(
+        'raw-desc',
+        'key',
+        'room:room-desc|field:descriptor',
+      );
+      expect(mockCrypto.encrypt).toHaveBeenCalledWith(
+        'canonical-desc#12345678',
+        'key',
+        'room:room-desc|field:canonical_descriptor',
+      );
+      expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"type":"PUBLISH_DESCRIPTOR"'));
+
+      // Publish without canonicalDescriptor (null branch)
+      await client.publishDescriptor('raw-desc-only', null, 'Alice');
+      expect(ws.send).toHaveBeenCalledWith(
+        expect.stringContaining('"encryptedCanonicalDescriptor":null'),
+      );
+
+      // Attest descriptor
+      const attestation = {
+        fingerprint: 'AABBCCDD',
+        canonicalChecksum: '12345678',
+        verifiedAt: 1710000000000,
+      };
+      await client.attestDescriptor(attestation, 'Alice');
+      expect(mockCrypto.encrypt).toHaveBeenCalledWith(
+        JSON.stringify({ ...attestation, fingerprint: 'aabbccdd' }),
+        'key',
+        'room:room-desc|field:descriptor_attestation:blinded-aabbccdd-key',
+      );
+      expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"type":"ATTEST_DESCRIPTOR"'));
+    });
+
+    it('should decrypt incoming KEY_ORIGIN_UPDATED, DESCRIPTOR_PUBLISHED, and DESCRIPTOR_ATTESTED frames', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await client.joinRoom('wss://relay', 'room-desc-in', 'key', '2.0.0');
+      const ws = MockWebSocket.lastInstance!;
+
+      let keyOriginEvt: any = null;
+      const publishedEvts: any[] = [];
+      let attestedEvt: any = null;
+
+      client.events.on('KEY_ORIGIN_DECRYPTED').subscribe((e) => (keyOriginEvt = e.payload));
+      client.events
+        .on('DESCRIPTOR_PUBLISHED_DECRYPTED')
+        .subscribe((e) => publishedEvts.push(e.payload));
+      client.events.on('DESCRIPTOR_ATTESTED_DECRYPTED').subscribe((e) => (attestedEvt = e.payload));
+
+      // Missing data branch on KEY_ORIGIN_UPDATED
+      await ws.onmessage!({ data: JSON.stringify({ type: 'KEY_ORIGIN_UPDATED', fingerprint: 'b1' }) });
+      expect(keyOriginEvt).toBeNull();
+
+      // Valid KEY_ORIGIN_UPDATED (also exercises fallback fingerprint from blindFingerprintMap)
+      client.blindFingerprintMap.set('blind-fp-1', '11223344');
+      await ws.onmessage!({
+        data: JSON.stringify({
+          type: 'KEY_ORIGIN_UPDATED',
+          fingerprint: 'blind-fp-1',
+          sessionId: 'sess-1',
+          data: {
+            encryptedData:
+              'enc-' + JSON.stringify({ derivationPath: "48'/1'/0'/2'", xpub: 'tpubXYZ' }),
+          },
+        }),
+      });
+      expect(keyOriginEvt).toEqual({
+        fingerprint: '11223344',
+        record: { derivationPath: "48'/1'/0'/2'", xpub: 'tpubXYZ' },
+        sessionId: 'sess-1',
+      });
+
+      // DESCRIPTOR_PUBLISHED with and without encryptedCanonicalDescriptor + error catch
+      await ws.onmessage!({
+        data: JSON.stringify({
+          type: 'DESCRIPTOR_PUBLISHED',
+          encryptedDescriptor: 'enc-wsh(sortedmulti(2,...))',
+          encryptedCanonicalDescriptor: 'enc-wsh(sortedmulti(2,...))#abcd1234',
+        }),
+      });
+      await ws.onmessage!({
+        data: JSON.stringify({
+          type: 'DESCRIPTOR_PUBLISHED',
+          encryptedDescriptor: 'enc-wsh(sortedmulti(2,...))',
+        }),
+      });
+      await ws.onmessage!({
+        data: JSON.stringify({
+          type: 'DESCRIPTOR_PUBLISHED',
+          encryptedDescriptor: 'FAIL',
+        }),
+      });
+
+      expect(publishedEvts).toEqual([
+        {
+          descriptor: 'wsh(sortedmulti(2,...))',
+          canonicalDescriptor: 'wsh(sortedmulti(2,...))#abcd1234',
+        },
+        {
+          descriptor: 'wsh(sortedmulti(2,...))',
+          canonicalDescriptor: null,
+        },
+      ]);
+      expect(errSpy).toHaveBeenCalled();
+
+      // Missing data branch on DESCRIPTOR_ATTESTED
+      await ws.onmessage!({
+        data: JSON.stringify({ type: 'DESCRIPTOR_ATTESTED', fingerprint: 'blind-fp-1' }),
+      });
+      expect(attestedEvt).toBeNull();
+
+      // Valid DESCRIPTOR_ATTESTED
+      await ws.onmessage!({
+        data: JSON.stringify({
+          type: 'DESCRIPTOR_ATTESTED',
+          fingerprint: 'blind-fp-1',
+          sessionId: 'sess-2',
+          data: {
+            encryptedData:
+              'enc-' + JSON.stringify({ canonicalChecksum: 'abcd1234', verifiedAt: 5000 }),
+          },
+        }),
+      });
+      expect(attestedEvt).toEqual({
+        fingerprint: '11223344',
+        attestation: { canonicalChecksum: 'abcd1234', verifiedAt: 5000 },
+        sessionId: 'sess-2',
+      });
+
+      errSpy.mockRestore();
+    });
+
+    it('should decrypt descriptor room fields during STATE_SYNC and emit DECRYPTION_ERROR if encryptedDescriptor fails', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      client.connect('wss://relay');
+      client.setKey('key');
+      const ws = MockWebSocket.lastInstance!;
+
+      let decError = '';
+      let syncState: any = null;
+      client.events.on('DECRYPTION_ERROR').subscribe((e) => (decError = e.payload));
+      client.events.on('STATE_SYNC_DECRYPTED').subscribe((e) => (syncState = e.payload));
+
+      // Failing encryptedDescriptor aborts STATE_SYNC
+      await ws.onmessage!({
+        data: JSON.stringify({
+          type: 'STATE_SYNC',
+          roomId: 'room-desc-sync',
+          roomType: 'descriptor',
+          encryptedDescriptor: 'FAIL',
+        }),
+      });
+      expect(decError).toBe('Failed to decrypt room descriptor');
+      expect(syncState).toBeNull();
+
+      // Full valid descriptor STATE_SYNC
+      const keyRec = { fingerprint: 'aabbccdd', derivationPath: "48'/1'/0'/2'", xpub: 'tpub1' };
+      const policy = { scriptType: 'wsh-sortedmulti', threshold: 2, totalCosigners: 2 };
+      const attRec = { fingerprint: 'aabbccdd', canonicalChecksum: 'abcd1234', verifiedAt: 1234 };
+
+      await ws.onmessage!({
+        data: JSON.stringify({
+          type: 'STATE_SYNC',
+          roomId: 'room-desc-sync',
+          roomType: 'descriptor',
+          keyOrigins: {
+            'blind-fp': 'enc-' + JSON.stringify(keyRec),
+          },
+          encryptedDescriptor: 'enc-wsh(sortedmulti(2,...))',
+          encryptedDescriptorPolicy: 'enc-' + JSON.stringify(policy),
+          encryptedCanonicalDescriptor: 'enc-wsh(sortedmulti(2,...))#abcd1234',
+          attestations: {
+            'blind-fp': 'enc-' + JSON.stringify(attRec),
+          },
+        }),
+      });
+
+      expect(syncState.roomType).toBe('descriptor');
+      expect(syncState.keyOrigins).toEqual({ aabbccdd: keyRec });
+      expect(syncState.descriptor).toBe('wsh(sortedmulti(2,...))');
+      expect(syncState.descriptorPolicy).toEqual(policy);
+      expect(syncState.canonicalDescriptor).toBe('wsh(sortedmulti(2,...))#abcd1234');
+      expect(syncState.attestations).toEqual({ aabbccdd: attRec });
+
+      // Corrupt keyOrigin, policy, canonicalDescriptor, and attestation blobs log errors without crashing
+      await ws.onmessage!({
+        data: JSON.stringify({
+          type: 'STATE_SYNC',
+          roomId: 'room-desc-sync',
+          roomType: 'descriptor',
+          keyOrigins: { 'bad-fp': 'FAIL' },
+          encryptedDescriptorPolicy: 'FAIL',
+          encryptedCanonicalDescriptor: 'FAIL',
+          attestations: { 'bad-fp': 'FAIL' },
+        }),
+      });
+      expect(errSpy).toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+  });
 });

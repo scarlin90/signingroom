@@ -79,8 +79,8 @@ async function runMuSig2Demo() {
   await sleep(1500);
 
   const signerRole = await coordinatorClient.generateAndRegisterRole({
-    canUploadSignature: true,
-    canExportPsbt: true,
+    canContribute: true,
+    canExportPayload: true,
     canExportAudit: false,
     canViewDetails: true,
     canViewSigners: true,
@@ -89,8 +89,8 @@ async function runMuSig2Demo() {
   console.log(`   [Generated] Standard Signer Role`);
 
   const fullAccessRole = await coordinatorClient.generateAndRegisterRole({
-    canUploadSignature: true,
-    canExportPsbt: true,
+    canContribute: true,
+    canExportPayload: true,
     canExportAudit: true,
     canViewDetails: true,
     canViewSigners: true,

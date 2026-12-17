@@ -179,7 +179,8 @@
             <div class="w-full bg-blue-500/10 border border-blue-500/20 rounded-lg p-3 flex items-start gap-3">
                 <svg lucideAlertTriangle class="w-5 h-5 text-blue-400 shrink-0 mt-0.5"></svg>
                 <p class="text-xs text-blue-200 leading-relaxed">
-                    <strong>Confidential Data:</strong> This spreadsheet contains unencrypted settlement data and participant metadata.
+                    <strong>Confidential Data:</strong> This spreadsheet contains unencrypted
+                    {{ socket.isDescriptorRoom() ? 'wallet descriptor' : 'settlement' }} data and participant metadata.
                 </p>
             </div>
             <p class="text-xs text-brand-text-muted leading-relaxed">
@@ -396,15 +397,15 @@
                     <div class="grid grid-cols-4 gap-1.5">
                         @for (days of ttlOptions; track days) {
                             <button type="button"
-                                    (click)="signerBookTtlDays.set(days)"
+                                    (click)="addressBookTtlDays.set(days)"
                                     class="py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer"
-                                    [class.bg-amber-500]="signerBookTtlDays() === days"
-                                    [class.text-brand-bg]="signerBookTtlDays() === days"
-                                    [class.border-amber-500]="signerBookTtlDays() === days"
-                                    [class.bg-brand-bg]="signerBookTtlDays() !== days"
-                                    [class.text-brand-text-muted]="signerBookTtlDays() !== days"
-                                    [class.border-brand-card-border]="signerBookTtlDays() !== days"
-                                    [class.hover:text-brand-text]="signerBookTtlDays() !== days">
+                                    [class.bg-amber-500]="addressBookTtlDays() === days"
+                                    [class.text-brand-bg]="addressBookTtlDays() === days"
+                                    [class.border-amber-500]="addressBookTtlDays() === days"
+                                    [class.bg-brand-bg]="addressBookTtlDays() !== days"
+                                    [class.text-brand-text-muted]="addressBookTtlDays() !== days"
+                                    [class.border-brand-card-border]="addressBookTtlDays() !== days"
+                                    [class.hover:text-brand-text]="addressBookTtlDays() !== days">
                                 {{ days === 0 ? 'Tab Only' : (days + (days === 1 ? ' Day' : ' Days')) }}
                             </button>
                         }
@@ -413,10 +414,10 @@
                 <div class="flex items-start gap-2 pt-1 border-t border-amber-500/20">
                     <svg lucideAlertTriangle class="w-4 h-4 text-amber-500 shrink-0 mt-0.5"></svg>
                     <p class="text-[11px] text-amber-200/90 leading-relaxed">
-                        @if (signerBookTtlDays() === 0) {
+                        @if (addressBookTtlDays() === 0) {
                             <strong>Tab-Scoped Storage:</strong> Kept in temporary <code>sessionStorage</code> across rooms in this tab and <strong>automatically wiped by your browser as soon as you close the tab</strong>.
                         } @else {
-                            <strong>OpSec Note:</strong> Persists in browser <code>localStorage</code> for <strong>{{ signerBookTtlDays() }} {{ signerBookTtlDays() === 1 ? 'day' : 'days' }}</strong> (purged on next app load after expiry, or uncheck to wipe now).
+                            <strong>OpSec Note:</strong> Persists in browser <code>localStorage</code> for <strong>{{ addressBookTtlDays() }} {{ addressBookTtlDays() === 1 ? 'day' : 'days' }}</strong> (purged on next app load after expiry, or uncheck to wipe now).
                         }
                     </p>
                 </div>
@@ -695,37 +696,45 @@
 
                     <div class="space-y-3 bg-brand-bg border border-brand-card-border rounded-xl p-4 shadow-sm">
                         
-                        <!-- Toggle 1: Upload Signatures -->
+                        <!-- Toggle 1: Contribute -->
                         <label class="flex items-center justify-between cursor-pointer group">
                             <div class="flex items-center gap-3">
                                 <div class="w-8 h-8 rounded bg-brand-accent/10 flex items-center justify-center text-brand-accent shrink-0">
                                     <svg lucideUploadCloud class="w-4 h-4"></svg>
                                 </div>
                                 <div>
-                                    <div class="text-sm font-bold text-brand-text">Submit Signatures</div>
-                                    <div class="text-xs text-brand-text-muted pr-2">Allow guest to upload signed PSBTs</div>
+                                    <div class="text-sm font-bold text-brand-text">
+                                        {{ socket.isDescriptorRoom() ? 'Submit Keys & Attest' : 'Submit Signatures' }}
+                                    </div>
+                                    <div class="text-xs text-brand-text-muted pr-2">
+                                        {{ socket.isDescriptorRoom() ? 'Allow guest to upload key origins and attest' : 'Allow guest to upload signed PSBTs' }}
+                                    </div>
                                 </div>
                             </div>
-                            <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canUploadSignature" [class.bg-brand-card-border]="!roleFlags().canUploadSignature">
-                                <input type="checkbox" class="sr-only peer" [checked]="roleFlags().canUploadSignature" (change)="toggleRoleFlag('canUploadSignature')">
-                                <span class="inline-block w-3.5 h-3.5 transform bg-white rounded-full transition-transform" [class.translate-x-4]="roleFlags().canUploadSignature" [class.translate-x-1]="!roleFlags().canUploadSignature"></span>
+                            <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canContribute" [class.bg-brand-card-border]="!roleFlags().canContribute">
+                                <input type="checkbox" class="sr-only peer" [checked]="roleFlags().canContribute" (change)="toggleRoleFlag('canContribute')">
+                                <span class="inline-block w-3.5 h-3.5 transform bg-white rounded-full transition-transform" [class.translate-x-4]="roleFlags().canContribute" [class.translate-x-1]="!roleFlags().canContribute"></span>
                             </div>
                         </label>
 
-                        <!-- Toggle 2: Export PSBT -->
+                        <!-- Toggle 2: Export Payload -->
                         <label class="flex items-center justify-between cursor-pointer group">
                             <div class="flex items-center gap-3">
                                 <div class="w-8 h-8 rounded bg-brand-accent/10 flex items-center justify-center text-brand-accent shrink-0">
                                     <svg lucideDownloadCloud class="w-4 h-4"></svg>
                                 </div>
                                 <div>
-                                    <div class="text-sm font-bold text-brand-text">Export Transaction</div>
-                                    <div class="text-xs text-brand-text-muted pr-2">Allow guest to download raw PSBT</div>
+                                    <div class="text-sm font-bold text-brand-text">
+                                        {{ socket.isDescriptorRoom() ? 'Export Descriptor' : 'Export Transaction' }}
+                                    </div>
+                                    <div class="text-xs text-brand-text-muted pr-2">
+                                        {{ socket.isDescriptorRoom() ? 'Allow guest to export or copy wallet descriptor' : 'Allow guest to download or scan raw PSBT' }}
+                                    </div>
                                 </div>
                             </div>
-                            <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canExportPsbt" [class.bg-brand-card-border]="!roleFlags().canExportPsbt">
-                                <input type="checkbox" class="sr-only peer" [checked]="roleFlags().canExportPsbt" (change)="toggleRoleFlag('canExportPsbt')">
-                                <span class="inline-block w-3.5 h-3.5 transform bg-white rounded-full transition-transform" [class.translate-x-4]="roleFlags().canExportPsbt" [class.translate-x-1]="!roleFlags().canExportPsbt"></span>
+                            <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canExportPayload" [class.bg-brand-card-border]="!roleFlags().canExportPayload">
+                                <input type="checkbox" class="sr-only peer" [checked]="roleFlags().canExportPayload" (change)="toggleRoleFlag('canExportPayload')">
+                                <span class="inline-block w-3.5 h-3.5 transform bg-white rounded-full transition-transform" [class.translate-x-4]="roleFlags().canExportPayload" [class.translate-x-1]="!roleFlags().canExportPayload"></span>
                             </div>
                         </label>
 
@@ -753,8 +762,8 @@
                                     <svg lucideSearch class="w-4 h-4"></svg>
                                 </div>
                                 <div>
-                                    <div class="text-sm font-bold text-brand-text">View Transaction Details</div>
-                                    <div class="text-xs text-brand-text-muted pr-2">Allow guest to inspect UTXOs and outputs</div>
+                                    <div class="text-sm font-bold text-brand-text">{{ socket.isDescriptorRoom() ? 'View Descriptor Details' : 'View Transaction Details' }}</div>
+                                    <div class="text-xs text-brand-text-muted pr-2">{{ socket.isDescriptorRoom() ? 'Allow guest to inspect key origins and policy' : 'Allow guest to inspect UTXOs and outputs' }}</div>
                                 </div>
                             </div>
                             <div class="relative inline-flex items-center h-5 w-9 rounded-full transition-colors shrink-0 ml-2" [class.bg-brand-accent]="roleFlags().canViewDetails" [class.bg-brand-card-border]="!roleFlags().canViewDetails">
@@ -940,6 +949,76 @@
 </div>
 }
 
+@if (showClaimModal()) {
+<div id="modal-claim-admin" class="fixed inset-0 z-[100] flex items-center justify-center bg-brand-bg/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+    <div class="bg-brand-card border border-brand-card-border rounded-2xl shadow-2xl max-w-md w-full overflow-hidden relative">
+        <div class="p-4 border-b border-brand-card-border flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <svg lucideCrown class="w-5 h-5 text-purple-400"></svg>
+                <h3 class="font-bold text-brand-text">Claim Coordinator Role</h3>
+            </div>
+            <button id="btn-modal-close" (click)="closeClaimModal()" class="text-brand-text-muted hover:text-brand-text transition cursor-pointer">
+                <svg lucideX class="w-5 h-5"></svg>
+            </button>
+        </div>
+        <div class="p-6 flex flex-col gap-4">
+            <div class="w-full bg-purple-500/10 border border-purple-500/20 rounded-lg p-3 flex items-start gap-3">
+                <svg lucideFileKey class="w-5 h-5 text-purple-400 shrink-0 mt-0.5"></svg>
+                <p class="text-xs text-purple-200 leading-relaxed">
+                    <strong>Coordinator Recovery:</strong> Enter the room&apos;s Admin Token to upgrade this session to Coordinator privileges.
+                </p>
+            </div>
+
+            <div>
+                <label for="input-claim-admin-token" class="block text-xs font-bold text-brand-text-muted uppercase tracking-wider mb-2">
+                    Admin Token
+                </label>
+                <div class="relative">
+                    <input id="input-claim-admin-token"
+                           [type]="showClaimSecret() ? 'text' : 'password'"
+                           [(ngModel)]="claimPassword"
+                           (keyup.enter)="claimRole()"
+                           placeholder="Paste Admin Token..."
+                           autocomplete="off"
+                           data-1p-ignore="true"
+                           data-lpignore="true"
+                           data-bwignore="true"
+                           autofocus
+                           class="w-full bg-brand-bg border border-brand-card-border rounded-xl py-3 pl-3.5 pr-10 text-brand-text font-mono text-xs outline-none focus:border-purple-400 transition placeholder-brand-text-muted" />
+                    <button id="btn-toggle-claim-visibility"
+                            type="button"
+                            (click)="showClaimSecret.set(!showClaimSecret())"
+                            class="absolute right-3 top-1/2 -translate-y-1/2 text-brand-text-muted hover:text-brand-text transition cursor-pointer">
+                        @if (showClaimSecret()) {
+                            <svg lucideEyeOff class="w-4 h-4"></svg>
+                        } @else {
+                            <svg lucideEye class="w-4 h-4"></svg>
+                        }
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex gap-3 mt-2">
+                <button id="btn-cancel-claim-admin"
+                        type="button"
+                        (click)="closeClaimModal()"
+                        class="flex-1 py-2.5 rounded-lg border border-brand-card-border text-brand-text-muted hover:text-brand-text hover:bg-brand-card-border/50 transition font-bold text-xs cursor-pointer">
+                    Cancel
+                </button>
+                <button id="btn-submit-claim-coordinator"
+                        type="button"
+                        (click)="claimRole()"
+                        [disabled]="!claimPassword.trim()"
+                        class="flex-1 py-2.5 bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 text-xs font-bold rounded-lg border border-purple-500/30 transition flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                    <svg lucideCrown class="w-4 h-4"></svg>
+                    Claim Role
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+}
+
 @if (showFountainModal()) {
 <div id="modal-export-fountain" class="fixed inset-0 z-[100] flex items-center justify-center bg-brand-bg/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
     <div class="bg-brand-card border border-brand-card-border rounded-2xl shadow-2xl max-w-md w-full overflow-hidden relative">
@@ -947,7 +1026,9 @@
         <div class="p-4 border-b border-brand-card-border flex items-center justify-between">
             <div class="flex items-center gap-2">
                 <svg lucideShield class="w-5 h-5 text-brand-accent"></svg>
-                <h3 class="font-bold text-brand-text">Air-Gapped Export PSBT</h3>
+                <h3 class="font-bold text-brand-text">
+                {{ socket.isDescriptorRoom() ? 'Air-Gapped Export Descriptor' : 'Air-Gapped Export PSBT' }}
+                </h3>
             </div>
             <button id="btn-modal-close" (click)="closeFountainModal()" class="text-brand-text-muted hover:text-brand-text transition cursor-pointer">
                 <svg lucideX class="w-5 h-5"></svg>
@@ -972,6 +1053,33 @@
                     BBQr
                 </button>
             </div>
+
+            @if (socket.isDescriptorRoom()) {
+                <div class="w-full flex bg-brand-bg p-1 rounded-lg border border-brand-card-border mb-3">
+                    <button type="button"
+                            (click)="setDescriptorQrTarget('external-json')"
+                            class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer"
+                            [class.bg-brand-card-border]="descriptorQrTarget() === 'external-json'"
+                            [class.text-brand-accent]="descriptorQrTarget() === 'external-json'"
+                            [class.text-brand-text-muted]="descriptorQrTarget() !== 'external-json'">
+                      External Path (0/*)
+                    </button>
+                    <button type="button"
+                            (click)="setDescriptorQrTarget('multipath')"
+                            class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer"
+                            [class.bg-brand-card-border]="descriptorQrTarget() === 'multipath'"
+                            [class.text-amber-400]="descriptorQrTarget() === 'multipath'"
+                            [class.text-brand-text-muted]="descriptorQrTarget() !== 'multipath'">
+                      Multipath (&lt;0;1&gt;/*)
+                    </button>
+                </div>
+
+                @if (descriptorQrTarget() === 'external-json') {
+                    <p class="w-full text-[11px] text-brand-text-muted leading-relaxed mb-4 px-1">
+                        <strong>Checksum Note:</strong> Converting <code>&lt;0;1&gt;/*</code> to <code>0/*</code> produces its own BIP-380 checksum for this export variant. The canonical descriptor checksum in the UI and audit PDF remains the room&apos;s attested reference.
+                    </p>
+                }
+            }
 
             @if (exportFormat() === 'ur') {
                 <div class="w-full bg-brand-accent/10 border border-brand-accent/20 rounded-lg p-3 mb-6 flex items-start gap-3 animate-in fade-in zoom-in-95 duration-200">
@@ -1049,7 +1157,9 @@
         <div class="p-4 border-b border-brand-card-border flex items-center justify-between">
             <div class="flex items-center gap-2">
                 <svg lucideQrCode class="w-5 h-5 text-brand-accent"></svg>
-                <h3 class="font-bold text-brand-text">Air-Gapped Import PSBT</h3>
+                <h3 class="font-bold text-brand-text">
+                    {{ socket.isDescriptorRoom() ? 'Air-Gapped Import Key Origin' : 'Air-Gapped Import PSBT' }}
+                </h3>
             </div>
             <button id="btn-modal-close" (click)="stopScanner()" class="text-brand-text-muted hover:text-brand-text transition cursor-pointer">
                 <svg lucideX class="w-5 h-5"></svg>
@@ -1062,10 +1172,10 @@
             <svg lucideShield class="w-5 h-5 text-brand-accent shrink-0 mt-0.5"></svg>
             <div class="text-xs text-brand-accent/80 leading-relaxed space-y-2">
                 <p>
-                    <strong>Secure Scanner:</strong> Hold your hardware wallet diplaying PSBT QR Code up to the camera.
+                    <strong>Secure Scanner:</strong> {{ socket.isDescriptorRoom() ? 'Hold your signing device displaying a key-origin QR code (UR, BBQr, or static) up to the camera.' : 'Hold your signing device displaying a PSBT QR code up to the camera.' }}
                 </p>
                 <p class="text-[11px] text-brand-accent/90 font-medium bg-brand-accent/10 p-2 rounded border border-brand-accent/20">
-                    💡 <strong>Tip:</strong> Sometimes QR codes are too small for webcams to read off a harware device. You can use a mobile companion application to scan the hardware wallet, and then export the Signed PSBT to {{ configService.config().brandName }} through this reader.
+                 💡 <strong>Tip:</strong> Sometimes QR codes are too small for webcams to read off a hardware device. You can use a mobile companion application to scan the hardware wallet, and then export the {{ socket.isDescriptorRoom() ? 'key origin' : 'Signed PSBT' }} to {{ configService.config().brandName }} through this reader.
                 </p>
             </div>
         </div>
@@ -1103,7 +1213,9 @@
                 @if (urService.scanProgress() > 0) {
                     <div class="absolute bottom-0 left-0 right-0 bg-brand-card/95 backdrop-blur-sm p-3 border-t border-brand-accent/30 z-20">
                         <div class="flex justify-between text-xs text-brand-accent font-bold mb-2 tracking-wider">
-                            <span>{{ socket.ceremonyPhase() === 'GATHERING_NONCES' ? 'RECONSTRUCTING NONCE...' : 'RECONSTRUCTING SIGNATURE...' }}</span>
+                            <span>
+                                {{ socket.isDescriptorRoom() ? 'RECONSTRUCTING KEY EXPORT...' : (socket.ceremonyPhase() === 'GATHERING_NONCES' ? 'RECONSTRUCTING NONCE...' : 'RECONSTRUCTING SIGNATURE...') }}
+                            </span>
                             <span>{{ (urService.scanProgress() * 100).toFixed(0) }}%</span>
                         </div>
                         <div class="w-full bg-brand-bg rounded-full h-1.5 overflow-hidden">
@@ -1458,6 +1570,18 @@
                             </button>
                         </div>
                     }
+                } @else if (!isExpired() && !socket.isClosed()) {
+                    <div class="hidden sm:block w-px h-6 bg-brand-card-border mx-1"></div>
+
+                    <div class="relative group">
+                        <button id="btn-action-claim-admin"
+                                (click)="openClaimModal()"
+                                class="px-3 py-2 text-purple-400 hover:bg-purple-950/30 hover:text-purple-300 rounded-lg transition text-xs font-bold flex items-center gap-2 border border-transparent hover:border-purple-500/20 cursor-pointer"
+                                title="Upgrade session using the room's Admin Token">
+                            <svg lucideCrown class="w-4 h-4"></svg>
+                            Claim Admin
+                        </button>
+                    </div>
                 }
 
             </div>
@@ -1639,247 +1763,344 @@
         </div>
     }
 
-    <div class="grid lg:grid-cols-3 gap-8 transition-all duration-500 relative z-10" 
-      [class.opacity-20]="isExpired() || socket.isClosed()" 
-      [class.opacity-50]="socket.status() !== 'connected' && !isExpired() && !socket.isClosed()"
-      [class.pointer-events-none]="isExpired() || socket.isClosed() || socket.status() !== 'connected'">
-    
-        <div class="lg:col-span-2 space-y-6">
-            
-            <div id="card-tx-proposal" class="bg-brand-card border border-brand-card-border rounded-xl p-6 relative overflow-hidden">
+    @if (socket.isDescriptorRoom()) {
+      <app-descriptor-room-view
+        [isEmbedded]="isEmbedded"
+        [isExpired]="isExpired()"
+        [hideProposal]="blurStates()['transaction-proposal']"
+        [hideDetails]="blurStates()['transaction-details']"
+        [hideSigners]="blurStates().signers"
+        (toggleProposalPrivacy)="togglePrivacyBlur('transaction-proposal')"
+        (toggleDetailsPrivacy)="togglePrivacyBlur('transaction-details')"
+        (toggleSignersPrivacy)="togglePrivacyBlur('signers')"
+        (openLabelModal)="openLabelModal($event.fingerprint, $event.currentLabel)"
+        (openNudgeModal)="nudgeSigner($event.fingerprint, $event.label)"
+        (openAlert)="openAlert($event.title, $event.message)"
+        (openConfirm)="openConfirm($event.title, $event.message, $event.action, $event.isDestructive)"
+        (openExportQr)="openFountainModal()"
+        (openImportScanner)="startScanner()">
+      </app-descriptor-room-view>
+    } @else {
+        <div class="grid lg:grid-cols-3 gap-8 transition-all duration-500 relative z-10" 
+        [class.opacity-20]="isExpired() || socket.isClosed()" 
+        [class.opacity-50]="socket.status() !== 'connected' && !isExpired() && !socket.isClosed()"
+        [class.pointer-events-none]="isExpired() || socket.isClosed() || socket.status() !== 'connected'">
+        
+            <div class="lg:col-span-2 space-y-6">
+                
+                <div id="card-tx-proposal" class="bg-brand-card border border-brand-card-border rounded-xl p-6 relative overflow-hidden">
 
-                <div class="absolute top-10 right-0 p-4 opacity-10 pointer-events-none">
-                    <img [src]="configService.config().logoUrl" class="w-24 h-24 object-contain" alt="Brand Watermark" />
-                </div>
-            
-                <div class="flex justify-between items-center mb-4 relative z-20">
-                    <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2">
-                        Transaction Proposal
-                    </h2>
-                    
-                    <button id="btn-reveal-proposal"
-                        (click)="togglePrivacyBlur('transaction-proposal')" 
-                        class="p-2 rounded-lg hover:bg-brand-card-border/50 transition-colors flex items-center gap-2 cursor-pointer"
-                        [class.text-amber-500]="!blurStates()['transaction-proposal']"
-                        [class.text-brand-text-muted]="blurStates()['transaction-proposal']"
-                        [title]="blurStates()['transaction-proposal'] ? 'Reveal Proposal' : 'Hide Proposal'">
-                        @if (blurStates()['transaction-proposal']) {
-                            <svg lucideEyeOff class="w-5 h-5"></svg>
-                        } @else {
-                            <svg lucideEye class="w-5 h-5"></svg>
-                        }
-                    </button>
-                </div>
-
-                <div class="transition-all duration-300 relative z-10"
-                        [class.blur-md]="blurStates()['transaction-proposal']"
-                        [class.opacity-30]="blurStates()['transaction-proposal']"
-                        [class.select-none]="blurStates()['transaction-proposal']"
-                        [class.pointer-events-none]="blurStates()['transaction-proposal']">
-                    
-                    <div class="flex justify-between items-end">
-                        <div>
-                            <div class="text-4xl font-bold text-brand-text mb-1">{{ (socket.txDetails()?.amount || 0) / 100000000 | number:'1.8-8' }} <span class="text-brand-text-muted text-xl">BTC</span></div>
-                            <div class="text-brand-accent text-sm font-mono font-medium">
-                                {{ socket.txDetails()?.amount || 0 | number }} sats
-                            </div>
-                        </div>
-                        <div class="text-right">
-                            <div class="text-brand-text-muted text-sm flex items-center justify-end gap-1.5 mb-1">
-                                Network Fee
-                                @if (socket.txDetails()?.isRbfEnabled) {
-                                    <span class="bg-blue-500/10 text-blue-400 border border-blue-500/30 text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded cursor-help" title="Replace-By-Fee (RBF) Enabled: This transaction's fee can be bumped later if it gets stuck in the mempool.">
-                                        RBF
-                                    </span>
-                                }
-                            </div>
-                            <div class="text-xl font-bold text-white font-mono">
-                                {{ socket.txDetails()?.fee || 0 | number }} <span class="text-brand-text-muted text-sm">sats</span>
-                            </div>
-                            <div class="text-brand-accent text-xs font-mono font-medium mt-0.5">
-                                {{ socket.txDetails()?.vBytes || 0 | number }} vB &middot; {{ socket.txDetails()?.feeRate ?? '--' }} sats/vB
-                            </div>
-                        </div>
+                    <div class="absolute top-10 right-0 p-4 opacity-10 pointer-events-none">
+                        <img [src]="configService.config().logoUrl" class="w-24 h-24 object-contain" alt="Brand Watermark" />
                     </div>
-
-                    <!-- TIMELOCK WARNINGS -->
-                    @if (absoluteTimelock() > 0 || hasRelativeTimelock()) {
-                    <div class="mt-6 flex flex-col gap-2">
-                        @if (absoluteTimelock() > 0) {
-                            <div id="warning-absolute-timelock" class="w-full bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 flex items-start gap-3">
-                                <svg lucideClock class="w-5 h-5 text-amber-500 shrink-0"></svg>
-                                <div>
-                                    <p class="text-xs font-bold text-amber-500 uppercase tracking-wide">Absolute Timelock Active</p>
-                                    <p class="text-xs text-amber-200/80 leading-relaxed mt-0.5 mb-1">
-                                        This transaction contains a network constraint set to 
-                                        @if (absoluteTimelock() >= 500000000) {
-                                            <strong>Timestamp: {{ absoluteTimelock() * 1000 | date:'short' }}</strong>.
-                                        } @else {
-                                            <strong>Block Height: {{ absoluteTimelock() | number }}</strong>.
-                                        }
-                                    </p>
-                                    <p class="text-[10px] text-amber-500/60 font-medium">
-                                        If this matches the current block height, it is likely standard Anti-Fee Sniping protection applied by your wallet, and will broadcast immediately.
-                                    </p>
-                                </div>
-                            </div>
-                        }
-
-                        @if (hasRelativeTimelock()) {
-                            <div id="warning-relative-timelock" class="w-full bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 flex items-start gap-3">
-                                <svg lucideClock class="w-5 h-5 text-amber-500 shrink-0"></svg>
-                                <div>
-                                    <p class="text-xs font-bold text-amber-500 uppercase tracking-wide">Relative Timelock (CSV) Active</p>
-                                    <p class="text-xs text-amber-200/80 leading-relaxed mt-0.5">
-                                        One or more inputs are time-delayed. This transaction cannot confirm until <strong>{{ relativeTimelockValue() }}</strong> have passed since the original funds were received.
-                                    </p>
-                                </div>
-                            </div>
-                        }
-                    </div>
-                    }
-                    <!-- END TIMELOCK WARNINGS -->
-                </div> 
-
-                @if (blurStates()['transaction-proposal']) {
-                    <div class="absolute inset-0 flex items-center justify-center z-10">
-                        <button (click)="togglePrivacyBlur('transaction-proposal')" class="bg-brand-card-border/90 text-brand-text hover:bg-brand-card-border px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 border border-brand-card-border shadow-xl backdrop-blur-sm mt-8 transition-colors cursor-pointer">
-                            <svg lucideEyeOff class="w-3.5 h-3.5"></svg>
-                            Hidden for Privacy
+                
+                    <div class="flex justify-between items-center mb-4 relative z-20">
+                        <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2">
+                            Transaction Proposal
+                        </h2>
+                        
+                        <button id="btn-reveal-proposal"
+                            (click)="togglePrivacyBlur('transaction-proposal')" 
+                            class="p-2 rounded-lg hover:bg-brand-card-border/50 transition-colors flex items-center gap-2 cursor-pointer"
+                            [class.text-amber-500]="!blurStates()['transaction-proposal']"
+                            [class.text-brand-text-muted]="blurStates()['transaction-proposal']"
+                            [title]="blurStates()['transaction-proposal'] ? 'Reveal Proposal' : 'Hide Proposal'">
+                            @if (blurStates()['transaction-proposal']) {
+                                <svg lucideEyeOff class="w-5 h-5"></svg>
+                            } @else {
+                                <svg lucideEye class="w-5 h-5"></svg>
+                            }
                         </button>
                     </div>
-                }
-            </div>
 
-        <div id="card-signer-actions" class="bg-brand-card border border-brand-card-border rounded-xl p-6 mb-6">
-
-            <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2 mb-4">Signer Actions</h2>
-
-            <!-- MuSig2 2-Step Progress Indicator -->
-            @if (socket.roomState()?.protocol === 'musig2') {
-                @let phase = socket.ceremonyPhase();
-                @let isRound1 = phase === 'GATHERING_NONCES' || phase === 'AGGREGATING_NONCES';
-                @let isAggregating = phase === 'AGGREGATING_NONCES';
-
-                <div class="mb-5 pb-4 border-b border-brand-card-border/60">
-                    <div class="flex items-center justify-between mb-2">
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-brand-accent flex items-center gap-1.5">
-                            @if (isAggregating) {
-                                <svg lucideLoader2 class="w-3.5 h-3.5 animate-spin"></svg>
-                                <span>Step 1 Complete · Aggregating Nonces...</span>
-                            } @else if (isRound1) {
-                                <span>Step 1 of 2 · Collect Nonces</span>
-                            } @else {
-                                <span>Step 2 of 2 · Collect Signatures</span>
-                            }
-                        </span>
-                        <span class="text-[10px] font-mono text-brand-text-muted transition-all duration-300"
-                              [class.blur-sm]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false"
-                              [class.select-none]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false">
-                            {{ isRound1 ? (socket.nonceCount() + '/' + socket.signerThreshold()) : (socket.signerCount() + '/' + socket.signerThreshold()) }}
-                        </span>
-                    </div>
-
-                    <div class="flex items-center">
-                        <!-- Step 1 Node -->
-                        <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 border-brand-accent transition-all duration-500"
-                             [class.bg-brand-accent/20]="phase === 'GATHERING_NONCES'"
-                             [class.bg-brand-accent]="phase !== 'GATHERING_NONCES'">
-                            @if (phase === 'GATHERING_NONCES') {
-                                <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
-                            } @else {
-                                <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
-                            }
+                    <div class="transition-all duration-300 relative z-10"
+                            [class.blur-md]="blurStates()['transaction-proposal']"
+                            [class.opacity-30]="blurStates()['transaction-proposal']"
+                            [class.select-none]="blurStates()['transaction-proposal']"
+                            [class.pointer-events-none]="blurStates()['transaction-proposal']">
+                        
+                        <div class="flex justify-between items-end">
+                            <div>
+                                <div class="text-4xl font-bold text-brand-text mb-1">{{ (socket.txDetails()?.amount || 0) / 100000000 | number:'1.8-8' }} <span class="text-brand-text-muted text-xl">BTC</span></div>
+                                <div class="text-brand-accent text-sm font-mono font-medium">
+                                    {{ socket.txDetails()?.amount || 0 | number }} sats
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-brand-text-muted text-sm flex items-center justify-end gap-1.5 mb-1">
+                                    Network Fee
+                                    @if (socket.txDetails()?.isRbfEnabled) {
+                                        <span class="bg-blue-500/10 text-blue-400 border border-blue-500/30 text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded cursor-help" title="Replace-By-Fee (RBF) Enabled: This transaction's fee can be bumped later if it gets stuck in the mempool.">
+                                            RBF
+                                        </span>
+                                    }
+                                </div>
+                                <div class="text-xl font-bold text-white font-mono">
+                                    {{ socket.txDetails()?.fee || 0 | number }} <span class="text-brand-text-muted text-sm">sats</span>
+                                </div>
+                                <div class="text-brand-accent text-xs font-mono font-medium mt-0.5">
+                                    {{ socket.txDetails()?.vBytes || 0 | number }} vB &middot; {{ socket.txDetails()?.feeRate ?? '--' }} sats/vB
+                                </div>
+                            </div>
                         </div>
 
-                        <!-- Animated Connector Line -->
-                        <div class="w-10 h-0.5 bg-brand-card-border overflow-hidden relative">
-                            <div class="h-full bg-brand-accent transition-all duration-1000 ease-in-out"
-                                 [class.w-0]="phase === 'GATHERING_NONCES'"
-                                 [class.w-full]="phase !== 'GATHERING_NONCES'"
-                                 [class.animate-pulse]="isAggregating"></div>
-                        </div>
+                        <!-- TIMELOCK WARNINGS -->
+                        @if (absoluteTimelock() > 0 || hasRelativeTimelock()) {
+                        <div class="mt-6 flex flex-col gap-2">
+                            @if (absoluteTimelock() > 0) {
+                                <div id="warning-absolute-timelock" class="w-full bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 flex items-start gap-3">
+                                    <svg lucideClock class="w-5 h-5 text-amber-500 shrink-0"></svg>
+                                    <div>
+                                        <p class="text-xs font-bold text-amber-500 uppercase tracking-wide">Absolute Timelock Active</p>
+                                        <p class="text-xs text-amber-200/80 leading-relaxed mt-0.5 mb-1">
+                                            This transaction contains a network constraint set to 
+                                            @if (absoluteTimelock() >= 500000000) {
+                                                <strong>Timestamp: {{ absoluteTimelock() * 1000 | date:'short' }}</strong>.
+                                            } @else {
+                                                <strong>Block Height: {{ absoluteTimelock() | number }}</strong>.
+                                            }
+                                        </p>
+                                        <p class="text-[10px] text-amber-500/60 font-medium">
+                                            If this matches the current block height, it is likely standard Anti-Fee Sniping protection applied by your wallet, and will broadcast immediately.
+                                        </p>
+                                    </div>
+                                </div>
+                            }
 
-                        <!-- Step 2 Node -->
-                        <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 transition-all duration-500"
-                             [class.border-brand-card-border]="isRound1"
-                             [class.bg-brand-bg]="isRound1"
-                             [class.border-brand-accent]="!isRound1"
-                             [class.bg-brand-accent/20]="!isRound1 && !finalHex()"
-                             [class.bg-brand-accent]="!isRound1 && finalHex()">
-                            @if (!isRound1 && !finalHex()) {
-                                <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
-                            } @else if (finalHex()) {
-                                <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
+                            @if (hasRelativeTimelock()) {
+                                <div id="warning-relative-timelock" class="w-full bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 flex items-start gap-3">
+                                    <svg lucideClock class="w-5 h-5 text-amber-500 shrink-0"></svg>
+                                    <div>
+                                        <p class="text-xs font-bold text-amber-500 uppercase tracking-wide">Relative Timelock (CSV) Active</p>
+                                        <p class="text-xs text-amber-200/80 leading-relaxed mt-0.5">
+                                            One or more inputs are time-delayed. This transaction cannot confirm until <strong>{{ relativeTimelockValue() }}</strong> have passed since the original funds were received.
+                                        </p>
+                                    </div>
+                                </div>
                             }
                         </div>
-                    </div>
+                        }
+                        <!-- END TIMELOCK WARNINGS -->
+                    </div> 
 
-                    <!-- Transition Cue Banner when Step 2 Begins -->
-                    @if (!isRound1 && !finalHex()) {
-                        <div class="mt-3 p-2.5 rounded-lg bg-brand-accent/10 border border-brand-accent/30 flex items-center gap-2 text-xs text-brand-accent font-medium animate-in fade-in slide-in-from-top-2 duration-300">
-                            <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
-                            <span>All nonces aggregated! Proceed to Step 2: Export & sign.</span>
+                    @if (blurStates()['transaction-proposal']) {
+                        <div class="absolute inset-0 flex items-center justify-center z-10">
+                            <button (click)="togglePrivacyBlur('transaction-proposal')" class="bg-brand-card-border/90 text-brand-text hover:bg-brand-card-border px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 border border-brand-card-border shadow-xl backdrop-blur-sm mt-8 transition-colors cursor-pointer">
+                                <svg lucideEyeOff class="w-3.5 h-3.5"></svg>
+                                Hidden for Privacy
+                            </button>
                         </div>
                     }
                 </div>
-            }
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                
-                <!-- ROUND 1: GATHERING NONCES (With Full Role Constraints & Lock Icons) -->
-                @if (socket.roomState()?.protocol === 'musig2' && (socket.ceremonyPhase() === 'GATHERING_NONCES' || socket.ceremonyPhase() === 'AGGREGATING_NONCES')) {
-                    
-                    <!-- EXPORT SETUP FILE (Block 1) -->
-                    <div class="flex flex-col gap-2">
-                        <div class="text-xs text-brand-text-muted mb-1">1. Export Setup File</div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <button id="btn-export-show-qr" 
-                                    (click)="socket.currentConstraints()?.canExportPsbt === false ? null : openFountainModal()" 
-                                    class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                    [disabled]="socket.currentConstraints()?.canExportPsbt === false || socket.ceremonyPhase() === 'AGGREGATING_NONCES'"
-                                    [class]="socket.currentConstraints()?.canExportPsbt === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                                    [title]="socket.currentConstraints()?.canExportPsbt === false ? 'Your role restricts PSBT exports.' : ''">
-                                @if (socket.currentConstraints()?.canExportPsbt === false) {
-                                    <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+            <div id="card-signer-actions" class="bg-brand-card border border-brand-card-border rounded-xl p-6 mb-6">
+
+                <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2 mb-4">Signer Actions</h2>
+
+                <!-- MuSig2 2-Step Progress Indicator -->
+                @if (socket.roomState()?.protocol === 'musig2') {
+                    @let phase = socket.ceremonyPhase();
+                    @let isRound1 = phase === 'GATHERING_NONCES' || phase === 'AGGREGATING_NONCES';
+                    @let isAggregating = phase === 'AGGREGATING_NONCES';
+
+                    <div class="mb-5 pb-4 border-b border-brand-card-border/60">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-accent flex items-center gap-1.5">
+                                @if (isAggregating) {
+                                    <svg lucideLoader2 class="w-3.5 h-3.5 animate-spin"></svg>
+                                    <span>Step 1 Complete · Aggregating Nonces...</span>
+                                } @else if (isRound1) {
+                                    <span>Step 1 of 2 · Collect Nonces</span>
                                 } @else {
-                                    <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
+                                    <span>Step 2 of 2 · Collect Signatures</span>
                                 }
-                                Show QR
-                            </button>
-                            <button id="btn-export-download-file" 
-                                    (click)="socket.currentConstraints()?.canExportPsbt === false ? null : promptPsbtDownload()" 
-                                    class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                    [disabled]="socket.currentConstraints()?.canExportPsbt === false || socket.ceremonyPhase() === 'AGGREGATING_NONCES'"
-                                    [class]="socket.currentConstraints()?.canExportPsbt === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
-                                    [title]="socket.currentConstraints()?.canExportPsbt === false ? 'Your role restricts PSBT exports.' : ''">
-                                @if (socket.currentConstraints()?.canExportPsbt === false) {
-                                    <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
-                                } @else {
-                                    <svg lucideDownloadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
-                                }
-                                Download File
-                            </button>
+                            </span>
+                            <span class="text-[10px] font-mono text-brand-text-muted transition-all duration-300"
+                                [class.blur-sm]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false"
+                                [class.select-none]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false">
+                                {{ isRound1 ? (socket.nonceCount() + '/' + socket.signerThreshold()) : (socket.signerCount() + '/' + socket.signerThreshold()) }}
+                            </span>
                         </div>
-                    </div>
 
-                    <!-- IMPORT PUBLIC NONCE (Block 2) -->
-                    <div class="flex flex-col gap-2">
-                        <div class="text-xs text-brand-text-muted mb-1">2. Import Public Nonce</div>
-                        
-                        @if (socket.ceremonyPhase() === 'AGGREGATING_NONCES') {
-                            <div class="flex items-center justify-center p-3 border border-brand-card-border rounded-lg bg-brand-bg text-brand-text-muted text-sm font-medium">
-                                <svg lucideLoader2 class="w-4 h-4 animate-spin mr-2"></svg> Coordinator Aggregating...
+                        <div class="flex items-center">
+                            <!-- Step 1 Node -->
+                            <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 border-brand-accent transition-all duration-500"
+                                [class.bg-brand-accent/20]="phase === 'GATHERING_NONCES'"
+                                [class.bg-brand-accent]="phase !== 'GATHERING_NONCES'">
+                                @if (phase === 'GATHERING_NONCES') {
+                                    <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
+                                } @else {
+                                    <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
+                                }
                             </div>
-                        } @else {
+
+                            <!-- Animated Connector Line -->
+                            <div class="w-10 h-0.5 bg-brand-card-border overflow-hidden relative">
+                                <div class="h-full bg-brand-accent transition-all duration-1000 ease-in-out"
+                                    [class.w-0]="phase === 'GATHERING_NONCES'"
+                                    [class.w-full]="phase !== 'GATHERING_NONCES'"
+                                    [class.animate-pulse]="isAggregating"></div>
+                            </div>
+
+                            <!-- Step 2 Node -->
+                            <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 transition-all duration-500"
+                                [class.border-brand-card-border]="isRound1"
+                                [class.bg-brand-bg]="isRound1"
+                                [class.border-brand-accent]="!isRound1"
+                                [class.bg-brand-accent/20]="!isRound1 && !finalHex()"
+                                [class.bg-brand-accent]="!isRound1 && finalHex()">
+                                @if (!isRound1 && !finalHex()) {
+                                    <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
+                                } @else if (finalHex()) {
+                                    <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
+                                }
+                            </div>
+                        </div>
+
+                        <!-- Transition Cue Banner when Step 2 Begins -->
+                        @if (!isRound1 && !finalHex()) {
+                            <div class="mt-3 p-2.5 rounded-lg bg-brand-accent/10 border border-brand-accent/30 flex items-center gap-2 text-xs text-brand-accent font-medium animate-in fade-in slide-in-from-top-2 duration-300">
+                                <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
+                                <span>All nonces aggregated! Proceed to Step 2: Export & sign.</span>
+                            </div>
+                        }
+                    </div>
+                }
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    
+                    <!-- ROUND 1: GATHERING NONCES (With Full Role Constraints & Lock Icons) -->
+                    @if (socket.roomState()?.protocol === 'musig2' && (socket.ceremonyPhase() === 'GATHERING_NONCES' || socket.ceremonyPhase() === 'AGGREGATING_NONCES')) {
+                        
+                        <!-- EXPORT SETUP FILE (Block 1) -->
+                        <div class="flex flex-col gap-2">
+                            <div class="text-xs text-brand-text-muted mb-1">1. Export Setup File</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button id="btn-export-show-qr" 
+                                        (click)="socket.currentConstraints()?.canExportPayload === false ? null : openFountainModal()" 
+                                        class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                        [disabled]="socket.currentConstraints()?.canExportPayload === false || socket.ceremonyPhase() === 'AGGREGATING_NONCES'"
+                                        [class]="socket.currentConstraints()?.canExportPayload === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canExportPayload === false ? 'Your role restricts PSBT exports.' : ''">
+                                    @if (socket.currentConstraints()?.canExportPayload === false) {
+                                        <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+                                    } @else {
+                                        <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
+                                    }
+                                    Show QR
+                                </button>
+                                <button id="btn-export-download-file" 
+                                        (click)="socket.currentConstraints()?.canExportPayload === false ? null : promptPsbtDownload()" 
+                                        class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                        [disabled]="socket.currentConstraints()?.canExportPayload === false || socket.ceremonyPhase() === 'AGGREGATING_NONCES'"
+                                        [class]="socket.currentConstraints()?.canExportPayload === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canExportPayload === false ? 'Your role restricts PSBT exports.' : ''">
+                                    @if (socket.currentConstraints()?.canExportPayload === false) {
+                                        <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+                                    } @else {
+                                        <svg lucideDownloadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
+                                    }
+                                    Download File
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- IMPORT PUBLIC NONCE (Block 2) -->
+                        <div class="flex flex-col gap-2">
+                            <div class="text-xs text-brand-text-muted mb-1">2. Import Public Nonce</div>
+                            
+                            @if (socket.ceremonyPhase() === 'AGGREGATING_NONCES') {
+                                <div class="flex items-center justify-center p-3 border border-brand-card-border rounded-lg bg-brand-bg text-brand-text-muted text-sm font-medium">
+                                    <svg lucideLoader2 class="w-4 h-4 animate-spin mr-2"></svg> Coordinator Aggregating...
+                                </div>
+                            } @else {
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button id="btn-import-scan-qr" 
+                                            (click)="startScanner()" 
+                                            [disabled]="isScanningSigned() || socket.currentConstraints()?.canContribute === false" 
+                                            class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                            [class]="socket.currentConstraints()?.canContribute === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                                            [title]="socket.currentConstraints()?.canContribute === false ? 'Your role restricts nonce uploads.' : ''">
+                                        @if (socket.currentConstraints()?.canContribute === false) {
+                                            <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+                                        } @else {
+                                            <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
+                                        }
+                                        Scan QR
+                                    </button>
+                                    <label id="btn-import-upload-file" 
+                                        class="relative flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium"
+                                        [class.opacity-50]="isScanningSigned() || socket.currentConstraints()?.canContribute === false"
+                                        [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canContribute === false"
+                                        [class]="socket.currentConstraints()?.canContribute === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
+                                        [title]="socket.currentConstraints()?.canContribute === false ? 'Your role restricts nonce uploads.' : ''">
+                                        
+                                        <input type="file" (change)="onFileSelected($event, 'nonce')" accept=".psbt,.txt,.hex" 
+                                            class="absolute inset-0 opacity-0 z-10" 
+                                            [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canContribute === false"
+                                            [class.cursor-pointer]="!(isScanningSigned() || socket.currentConstraints()?.canContribute === false)"
+                                            [disabled]="isScanningSigned() || socket.currentConstraints()?.canContribute === false">
+                                        
+                                        @if (socket.currentConstraints()?.canContribute === false) {
+                                            <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+                                        } @else {
+                                            <svg lucideUploadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
+                                        }
+                                        Upload Nonce
+                                    </label>
+                                </div>
+                            }
+                        </div>
+                    } 
+                    
+                    <!-- ROUND 2 OR STANDARD: GATHERING SIGNATURES -->
+                    @else {
+                        <!-- EXPORT TRANSACTION (Block 1) -->
+                        <div class="flex flex-col gap-2" [class.opacity-50]="!!finalHex()">
+                            <div class="text-xs text-brand-text-muted mb-1">1. Export Unsigned Transaction</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button id="btn-export-show-qr" 
+                                        (click)="socket.currentConstraints()?.canExportPayload === false || finalHex() ? null : openFountainModal()" 
+                                        class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                        [disabled]="socket.currentConstraints()?.canExportPayload === false || !!finalHex()"
+                                        [class]="socket.currentConstraints()?.canExportPayload === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canExportPayload === false ? 'Your role restricts PSBT exports.' : finalHex() ? 'Transaction is already finalized.' : ''">
+                                    @if (socket.currentConstraints()?.canExportPayload === false) {
+                                        <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+                                    } @else {
+                                        <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
+                                    }
+                                    Show QR
+                                </button>
+                                <button id="btn-export-download-file" 
+                                        (click)="socket.currentConstraints()?.canExportPayload === false || finalHex() ? null : promptPsbtDownload()" 
+                                        class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                        [disabled]="socket.currentConstraints()?.canExportPayload === false || !!finalHex()"
+                                        [class]="socket.currentConstraints()?.canExportPayload === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canExportPayload === false ? 'Your role restricts PSBT exports.' : finalHex() ? 'Transaction is already finalized.' : ''">
+                                    @if (socket.currentConstraints()?.canExportPayload === false) {
+                                        <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
+                                    } @else {
+                                        <svg lucideDownloadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
+                                    }
+                                    Download File
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- IMPORT TRANSACTION (Block 2) -->
+                        <div class="flex flex-col gap-2" [class.opacity-50]="!!finalHex()">
+                            <div class="text-xs text-brand-text-muted mb-1">
+                                {{ socket.roomState()?.protocol === 'musig2' ? '2. Import Partial Signature' : '2. Import Signed Transaction' }}
+                            </div>
                             <div class="grid grid-cols-2 gap-2">
                                 <button id="btn-import-scan-qr" 
                                         (click)="startScanner()" 
-                                        [disabled]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false" 
+                                        [disabled]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()" 
                                         class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                        [class]="socket.currentConstraints()?.canUploadSignature === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                                        [title]="socket.currentConstraints()?.canUploadSignature === false ? 'Your role restricts nonce uploads.' : ''">
-                                    @if (socket.currentConstraints()?.canUploadSignature === false) {
+                                        [class]="socket.currentConstraints()?.canContribute === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
+                                        [title]="socket.currentConstraints()?.canContribute === false ? 'Your role restricts signature uploads.' : finalHex() ? 'Transaction is already finalized.' : ''">
+                                    @if (socket.currentConstraints()?.canContribute === false) {
                                         <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                     } @else {
                                         <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
@@ -1887,291 +2108,354 @@
                                     Scan QR
                                 </button>
                                 <label id="btn-import-upload-file" 
-                                       class="relative flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium"
-                                       [class.opacity-50]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false"
-                                       [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false"
-                                       [class]="socket.currentConstraints()?.canUploadSignature === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
-                                       [title]="socket.currentConstraints()?.canUploadSignature === false ? 'Your role restricts nonce uploads.' : ''">
+                                    class="relative flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium"
+                                    [class.opacity-50]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()"
+                                    [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()"
+                                    [class]="socket.currentConstraints()?.canContribute === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
+                                    [title]="socket.currentConstraints()?.canContribute === false ? 'Your role restricts signature uploads.' : finalHex() ? 'Transaction is already finalized.' : ''">
                                     
-                                    <input type="file" (change)="onFileSelected($event, 'nonce')" accept=".psbt,.txt,.hex" 
-                                           class="absolute inset-0 opacity-0 z-10" 
-                                           [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false"
-                                           [class.cursor-pointer]="!(isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false)"
-                                           [disabled]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false">
+                                    <input type="file" (change)="onFileSelected($event, 'signature')" accept=".psbt,.txt,.hex" 
+                                        class="absolute inset-0 opacity-0 z-10" 
+                                        [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()"
+                                        [class.cursor-pointer]="!(isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex())"
+                                        [disabled]="isScanningSigned() || socket.currentConstraints()?.canContribute === false || !!finalHex()">
                                     
-                                    @if (socket.currentConstraints()?.canUploadSignature === false) {
+                                    @if (socket.currentConstraints()?.canContribute === false) {
                                         <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
                                     } @else {
                                         <svg lucideUploadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
                                     }
-                                    Upload Nonce
+                                    Upload File
                                 </label>
                             </div>
-                        }
-                    </div>
-                } 
-                
-                <!-- ROUND 2 OR STANDARD: GATHERING SIGNATURES -->
-                @else {
-                    <!-- EXPORT TRANSACTION (Block 1) -->
-                    <div class="flex flex-col gap-2" [class.opacity-50]="!!finalHex()">
-                        <div class="text-xs text-brand-text-muted mb-1">1. Export Unsigned Transaction</div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <button id="btn-export-show-qr" 
-                                    (click)="socket.currentConstraints()?.canExportPsbt === false || finalHex() ? null : openFountainModal()" 
-                                    class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                    [disabled]="socket.currentConstraints()?.canExportPsbt === false || !!finalHex()"
-                                    [class]="socket.currentConstraints()?.canExportPsbt === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                                    [title]="socket.currentConstraints()?.canExportPsbt === false ? 'Your role restricts PSBT exports.' : finalHex() ? 'Transaction is already finalized.' : ''">
-                                @if (socket.currentConstraints()?.canExportPsbt === false) {
-                                    <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
-                                } @else {
-                                    <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
-                                }
-                                Show QR
-                            </button>
-                            <button id="btn-export-download-file" 
-                                    (click)="socket.currentConstraints()?.canExportPsbt === false || finalHex() ? null : promptPsbtDownload()" 
-                                    class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                    [disabled]="socket.currentConstraints()?.canExportPsbt === false || !!finalHex()"
-                                    [class]="socket.currentConstraints()?.canExportPsbt === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text'"
-                                    [title]="socket.currentConstraints()?.canExportPsbt === false ? 'Your role restricts PSBT exports.' : finalHex() ? 'Transaction is already finalized.' : ''">
-                                @if (socket.currentConstraints()?.canExportPsbt === false) {
-                                    <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
-                                } @else {
-                                    <svg lucideDownloadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
-                                }
-                                Download File
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- IMPORT TRANSACTION (Block 2) -->
-                    <div class="flex flex-col gap-2" [class.opacity-50]="!!finalHex()">
-                        <div class="text-xs text-brand-text-muted mb-1">
-                            {{ socket.roomState()?.protocol === 'musig2' ? '2. Import Partial Signature' : '2. Import Signed Transaction' }}
-                        </div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <button id="btn-import-scan-qr" 
-                                    (click)="startScanner()" 
-                                    [disabled]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()" 
-                                    class="flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                                    [class]="socket.currentConstraints()?.canUploadSignature === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-brand-accent/50 hover:bg-brand-accent/5 text-brand-text'"
-                                    [title]="socket.currentConstraints()?.canUploadSignature === false ? 'Your role restricts signature uploads.' : finalHex() ? 'Transaction is already finalized.' : ''">
-                                @if (socket.currentConstraints()?.canUploadSignature === false) {
-                                    <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
-                                } @else {
-                                    <svg lucideQrCode class="mr-2 text-brand-text-muted group-hover:text-brand-accent transition-colors w-[18px] h-[18px]"></svg>
-                                }
-                                Scan QR
-                            </button>
-                            <label id="btn-import-upload-file" 
-                                   class="relative flex items-center justify-center p-3 border rounded-lg transition-all text-sm font-medium"
-                                   [class.opacity-50]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()"
-                                   [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()"
-                                   [class]="socket.currentConstraints()?.canUploadSignature === false ? 'bg-brand-card-border/30 text-brand-text-muted border-brand-card-border/50' : 'bg-brand-bg border-brand-card-border hover:border-purple-500/50 hover:bg-purple-500/5 text-brand-text group cursor-pointer'"
-                                   [title]="socket.currentConstraints()?.canUploadSignature === false ? 'Your role restricts signature uploads.' : finalHex() ? 'Transaction is already finalized.' : ''">
-                                
-                                <input type="file" (change)="onFileSelected($event, 'signature')" accept=".psbt,.txt,.hex" 
-                                       class="absolute inset-0 opacity-0 z-10" 
-                                       [class.cursor-not-allowed]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()"
-                                       [class.cursor-pointer]="!(isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex())"
-                                       [disabled]="isScanningSigned() || socket.currentConstraints()?.canUploadSignature === false || !!finalHex()">
-                                
-                                @if (socket.currentConstraints()?.canUploadSignature === false) {
-                                    <svg lucideLock class="mr-2 text-brand-text-muted w-[18px] h-[18px]"></svg>
-                                } @else {
-                                    <svg lucideUploadCloud class="mr-2 text-brand-text-muted group-hover:text-purple-400 transition-colors w-[18px] h-[18px]"></svg>
-                                }
-                                Upload File
-                            </label>
-                        </div>
-                    </div>
-                }
-
-            </div>
-
-            @if (isScanningSigned()) {
-                <div class="relative bg-black rounded-xl overflow-hidden border border-brand-accent/30 mt-6 shadow-[0_0_15px_var(--wl-accent)] animate-in fade-in slide-in-from-top-4 duration-300">
-                    <div id="signer-reader" class="w-full h-72 object-cover"></div>
-                    
-                    <div class="absolute inset-0 pointer-events-none z-10 flex flex-col items-center justify-center overflow-hidden">
-                        <div class="absolute top-6 left-1/2 -translate-x-1/2 z-20 bg-brand-bg/80 border border-brand-accent/20 backdrop-blur-md px-4 py-1.5 rounded-full whitespace-nowrap shadow-lg">
-                            <span class="text-xs font-medium text-brand-accent uppercase tracking-widest flex items-center gap-2">
-                                <div class="w-2 h-2 rounded-full bg-brand-accent animate-pulse"></div>
-                                {{ socket.ceremonyPhase() === 'GATHERING_NONCES' ? 'Scan Nonce Sequence' : 'Scan Signature Sequence' }}
-                            </span>
-                        </div>
-
-                        <div class="relative w-56 h-56 rounded-xl shadow-[0_0_0_9999px_rgba(var(--wl-bg),0.7)] border border-brand-accent/30">
-                            <div class="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-brand-accent rounded-tl-xl"></div>
-                            <div class="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-brand-accent rounded-tr-xl"></div>
-                            <div class="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-brand-accent rounded-bl-xl"></div>
-                            <div class="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-brand-accent rounded-br-xl"></div>
-                            <div class="absolute left-0 right-0 h-[2px] bg-brand-accent shadow-[0_0_8px_2px_var(--wl-accent)] scanner-laser"></div>
-                        </div>
-                    </div>
-
-                    @if (urService.scanProgress() > 0) {
-                        <div class="absolute bottom-0 left-0 right-0 bg-brand-card/95 backdrop-blur-sm p-3 border-t border-brand-card-border z-20">
-                            <div class="flex justify-between text-xs text-brand-text-muted mb-2">
-                                <span>{{ socket.ceremonyPhase() === 'GATHERING_NONCES' ? 'Ingesting Nonce...' : 'Ingesting Signature...' }}</span>
-                                <span>{{ (urService.scanProgress() * 100).toFixed(0) }}%</span>
-                            </div>
-                            <div class="w-full bg-brand-card-border rounded-full h-1.5 overflow-hidden">
-                                <div class="bg-brand-accent h-1.5 rounded-full transition-all duration-200 ease-out" [style.width.%]="urService.scanProgress() * 100"></div>
-                            </div>
                         </div>
                     }
-                    
-                    <button (click)="stopScanner()" class="absolute top-4 right-4 z-20 text-brand-text-muted bg-brand-card/80 hover:text-brand-text hover:bg-red-500/90 p-2.5 rounded-full transition-all backdrop-blur-sm border border-brand-card-border hover:border-red-500 cursor-pointer">
-                        <svg lucideX class="w-5 h-5"></svg>
-                    </button>
+
                 </div>
-            }
-        </div>
 
-        <div id="card-tx-details" class="relative bg-brand-card border border-brand-card-border rounded-xl p-5 min-h-[400px] overflow-hidden">
-
-            <div class="flex justify-between items-center mb-4 relative z-20">
-                <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2">
-                    Transaction Details
-                </h2>
-                
-                <button id="btn-reveal-details"
-                    (click)="socket.currentConstraints()?.canViewDetails === false ? null : togglePrivacyBlur('transaction-details')" 
-                    class="p-2 rounded-lg hover:bg-brand-card-border/50 transition-colors flex items-center gap-2"
-                    [class.cursor-pointer]="socket.currentConstraints()?.canViewDetails !== false"
-                    [class.cursor-not-allowed]="socket.currentConstraints()?.canViewDetails === false"
-                    [class.text-amber-500]="!blurStates()['transaction-details'] && socket.currentConstraints()?.canViewDetails !== false"
-                    [class.text-brand-text-muted]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false"
-                    [title]="socket.currentConstraints()?.canViewDetails === false ? 'Your role restricts viewing details.' : blurStates()['transaction-details'] ? 'Reveal Details' : 'Hide Details'">
-                    
-                    @if (socket.currentConstraints()?.canViewDetails === false) {
-                        <svg lucideLock class="w-5 h-5 text-rose-500/50"></svg>
-                    } @else if (blurStates()['transaction-details']) {
-                        <svg lucideEyeOff class="w-5 h-5"></svg>
-                    } @else {
-                        <svg lucideEye class="w-5 h-5"></svg>
-                    }
-                </button>
-            </div>
-
-            <div class="transition-all duration-300"
-                [class.blur-md]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false"
-                [class.opacity-30]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false"
-                [class.select-none]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false"
-                [class.pointer-events-none]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false">
-                
-                <div class="mb-4 bg-brand-bg border border-brand-card-border rounded-lg p-3 flex flex-col gap-1">
-                    <span class="text-[10px] uppercase tracking-widest text-brand-text-muted font-bold">Transaction ID</span>
-                    <div class="flex items-center justify-between group">
-                        <span class="font-mono text-xs sm:text-sm text-brand-text break-all mr-2"
-                              [class.select-all]="socket.currentConstraints()?.canViewDetails !== false">
-                            {{ socket.txDetails()?.txId ?? 'Calculating...' }}
-                        </span>
+                @if (isScanningSigned()) {
+                    <div class="relative bg-black rounded-xl overflow-hidden border border-brand-accent/30 mt-6 shadow-[0_0_15px_var(--wl-accent)] animate-in fade-in slide-in-from-top-4 duration-300">
+                        <div id="signer-reader" class="w-full h-72 object-cover"></div>
                         
-                        @if (socket.txDetails()?.txId) {
-                            <button (click)="copyTxId(socket.txDetails()!.txId)" 
-                                    class="relative group/tooltip shrink-0 focus:outline-none cursor-pointer">
-                                @if (copiedTxId()) {
-                                    <svg lucideCheck class="w-4 h-4 transition-all duration-300 text-brand-accent scale-110"></svg>
-                                } @else {
-                                    <svg lucideCopy class="w-4 h-4 transition-all duration-300 text-brand-text-muted group-hover:text-brand-text"></svg>
-                                }
+                        <div class="absolute inset-0 pointer-events-none z-10 flex flex-col items-center justify-center overflow-hidden">
+                            <div class="absolute top-6 left-1/2 -translate-x-1/2 z-20 bg-brand-bg/80 border border-brand-accent/20 backdrop-blur-md px-4 py-1.5 rounded-full whitespace-nowrap shadow-lg">
+                                <span class="text-xs font-medium text-brand-accent uppercase tracking-widest flex items-center gap-2">
+                                    <div class="w-2 h-2 rounded-full bg-brand-accent animate-pulse"></div>
+                                    {{ socket.ceremonyPhase() === 'GATHERING_NONCES' ? 'Scan Nonce Sequence' : 'Scan Signature Sequence' }}
+                                </span>
+                            </div>
 
-                                <div class="absolute -top-9 left-1/2 -translate-x-1/2 bg-brand-card-border text-brand-text text-[10px] font-bold px-2.5 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-brand-card-border shadow-xl z-[100]">
-                                    {{ copiedTxId() ? 'Copied!' : 'Copy TxID' }}
+                            <div class="relative w-56 h-56 rounded-xl shadow-[0_0_0_9999px_rgba(var(--wl-bg),0.7)] border border-brand-accent/30">
+                                <div class="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-brand-accent rounded-tl-xl"></div>
+                                <div class="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-brand-accent rounded-tr-xl"></div>
+                                <div class="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-brand-accent rounded-bl-xl"></div>
+                                <div class="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-brand-accent rounded-br-xl"></div>
+                                <div class="absolute left-0 right-0 h-[2px] bg-brand-accent shadow-[0_0_8px_2px_var(--wl-accent)] scanner-laser"></div>
+                            </div>
+                        </div>
+
+                        @if (urService.scanProgress() > 0) {
+                            <div class="absolute bottom-0 left-0 right-0 bg-brand-card/95 backdrop-blur-sm p-3 border-t border-brand-card-border z-20">
+                                <div class="flex justify-between text-xs text-brand-text-muted mb-2">
+                                    <span>{{ socket.ceremonyPhase() === 'GATHERING_NONCES' ? 'Ingesting Nonce...' : 'Ingesting Signature...' }}</span>
+                                    <span>{{ (urService.scanProgress() * 100).toFixed(0) }}%</span>
                                 </div>
+                                <div class="w-full bg-brand-card-border rounded-full h-1.5 overflow-hidden">
+                                    <div class="bg-brand-accent h-1.5 rounded-full transition-all duration-200 ease-out" [style.width.%]="urService.scanProgress() * 100"></div>
+                                </div>
+                            </div>
+                        }
+                        
+                        <button (click)="stopScanner()" class="absolute top-4 right-4 z-20 text-brand-text-muted bg-brand-card/80 hover:text-brand-text hover:bg-red-500/90 p-2.5 rounded-full transition-all backdrop-blur-sm border border-brand-card-border hover:border-red-500 cursor-pointer">
+                            <svg lucideX class="w-5 h-5"></svg>
+                        </button>
+                    </div>
+                }
+            </div>
+
+            <div id="card-tx-details" class="relative bg-brand-card border border-brand-card-border rounded-xl p-5 min-h-[400px] overflow-hidden">
+
+                <div class="flex justify-between items-center mb-4 relative z-20">
+                    <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2">
+                        Transaction Details
+                    </h2>
+                    
+                    <button id="btn-reveal-details"
+                        (click)="socket.currentConstraints()?.canViewDetails === false ? null : togglePrivacyBlur('transaction-details')" 
+                        class="p-2 rounded-lg hover:bg-brand-card-border/50 transition-colors flex items-center gap-2"
+                        [class.cursor-pointer]="socket.currentConstraints()?.canViewDetails !== false"
+                        [class.cursor-not-allowed]="socket.currentConstraints()?.canViewDetails === false"
+                        [class.text-amber-500]="!blurStates()['transaction-details'] && socket.currentConstraints()?.canViewDetails !== false"
+                        [class.text-brand-text-muted]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false"
+                        [title]="socket.currentConstraints()?.canViewDetails === false ? 'Your role restricts viewing details.' : blurStates()['transaction-details'] ? 'Reveal Details' : 'Hide Details'">
+                        
+                        @if (socket.currentConstraints()?.canViewDetails === false) {
+                            <svg lucideLock class="w-5 h-5 text-rose-500/50"></svg>
+                        } @else if (blurStates()['transaction-details']) {
+                            <svg lucideEyeOff class="w-5 h-5"></svg>
+                        } @else {
+                            <svg lucideEye class="w-5 h-5"></svg>
+                        }
+                    </button>
+                </div>
+
+                <div class="transition-all duration-300"
+                    [class.blur-md]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false"
+                    [class.opacity-30]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false"
+                    [class.select-none]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false"
+                    [class.pointer-events-none]="blurStates()['transaction-details'] || socket.currentConstraints()?.canViewDetails === false">
+                    
+                    <div class="mb-4 bg-brand-bg border border-brand-card-border rounded-lg p-3 flex flex-col gap-1">
+                        <span class="text-[10px] uppercase tracking-widest text-brand-text-muted font-bold">Transaction ID</span>
+                        <div class="flex items-center justify-between group">
+                            <span class="font-mono text-xs sm:text-sm text-brand-text break-all mr-2"
+                                [class.select-all]="socket.currentConstraints()?.canViewDetails !== false">
+                                {{ socket.txDetails()?.txId ?? 'Calculating...' }}
+                            </span>
+                            
+                            @if (socket.txDetails()?.txId) {
+                                <button (click)="copyTxId(socket.txDetails()!.txId)" 
+                                        class="relative group/tooltip shrink-0 focus:outline-none cursor-pointer">
+                                    @if (copiedTxId()) {
+                                        <svg lucideCheck class="w-4 h-4 transition-all duration-300 text-brand-accent scale-110"></svg>
+                                    } @else {
+                                        <svg lucideCopy class="w-4 h-4 transition-all duration-300 text-brand-text-muted group-hover:text-brand-text"></svg>
+                                    }
+
+                                    <div class="absolute -top-9 left-1/2 -translate-x-1/2 bg-brand-card-border text-brand-text text-[10px] font-bold px-2.5 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-brand-card-border shadow-xl z-[100]">
+                                        {{ copiedTxId() ? 'Copied!' : 'Copy TxID' }}
+                                    </div>
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="w-full flex bg-brand-bg p-1 rounded-lg border border-brand-card-border mb-4">
+                        <button id="btn-tab-inputs" (click)="setViewMode('inputs')"
+                                class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                [class.bg-brand-accent]="viewMode() === 'inputs'"
+                                [class.text-brand-bg]="viewMode() === 'inputs'"
+                                [class.text-brand-text-muted]="viewMode() !== 'inputs'"
+                                [class.hover:text-brand-text]="viewMode() !== 'inputs'">
+                            Inputs ({{ socket.txDetails()?.inputs || 0 }})
+                        </button>
+                        <button id="btn-tab-outputs" (click)="setViewMode('outputs')" 
+                                class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                [class.bg-brand-accent]="viewMode() === 'outputs'"
+                                [class.text-brand-bg]="viewMode() === 'outputs'"
+                                [class.text-brand-text-muted]="viewMode() !== 'outputs'"
+                                [class.hover:text-brand-text]="viewMode() !== 'outputs'">
+                            Outputs ({{ socket.txDetails()?.outputs?.length || 0 }})
+                        </button>
+                    </div>
+                    <div class="mb-4 relative">
+                        @if (viewMode() === 'inputs') {
+                            <div class="relative flex items-center">
+                                <svg lucideSearch class="w-4 h-4 text-brand-text-muted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"></svg>
+                                <input type="text" [ngModel]="inputSearchQuery()" (ngModelChange)="updateSearchQuery('inputs', $event)" placeholder="Search inputs by address or label..."
+                                class="w-full bg-brand-bg border border-brand-card-border text-brand-text text-xs rounded-lg block py-2.5 pr-20 pl-10 outline-none focus:border-brand-accent/50 transition"/>
+                                <div class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-brand-text-muted bg-brand-card px-2 py-0.5 rounded border border-brand-card-border pointer-events-none" title="Filtered Results">
+                                    {{ filteredInputs().length }}
+                                </div>
+                            </div>
+                        } @else {
+                            <div class="relative flex items-center">
+                                <svg lucideSearch class="w-4 h-4 text-brand-text-muted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"></svg>
+                                <input type="text" [ngModel]="outputSearchQuery()" (ngModelChange)="updateSearchQuery('outputs', $event)" placeholder="Search outputs by address or label..."
+                                class="w-full bg-brand-bg border border-brand-card-border text-brand-text text-xs rounded-lg block py-2.5 pr-20 pl-10 outline-none focus:border-brand-accent/50 transition"/>
+                                <div class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-brand-text-muted bg-brand-card px-2 py-0.5 rounded border border-brand-card-border pointer-events-none" title="Filtered Results">
+                                    {{ filteredOutputs().length }}
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    @if (socket.isCoordinator()) {
+                    <div class="flex justify-end mb-2">
+                        @if (viewMode() === 'inputs') {
+                            <button id="btn-verify-all-inputs" (click)="verifyAllInputs()" class="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 px-2 py-1 rounded transition border border-transparent hover:border-emerald-500/20 flex items-center gap-1 cursor-pointer">
+                                <svg lucideCheckCircle class="w-3 h-3"></svg> Verify All Inputs
+                            </button>
+                        }
+                        @if (viewMode() === 'outputs') {
+                            <button id="btn-verify-all-outputs" (click)="verifyAllOutputs()" class="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 px-2 py-1 rounded transition border border-transparent hover:border-emerald-500/20 flex items-center gap-1 cursor-pointer">
+                                <svg lucideCheckCircle class="w-3 h-3"></svg> Verify All Outputs
                             </button>
                         }
                     </div>
-                </div>
-
-                <div class="w-full flex bg-brand-bg p-1 rounded-lg border border-brand-card-border mb-4">
-                    <button id="btn-tab-inputs" (click)="setViewMode('inputs')"
-                            class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-                            [class.bg-brand-accent]="viewMode() === 'inputs'"
-                            [class.text-brand-bg]="viewMode() === 'inputs'"
-                            [class.text-brand-text-muted]="viewMode() !== 'inputs'"
-                            [class.hover:text-brand-text]="viewMode() !== 'inputs'">
-                        Inputs ({{ socket.txDetails()?.inputs || 0 }})
-                    </button>
-                    <button id="btn-tab-outputs" (click)="setViewMode('outputs')" 
-                            class="flex-1 py-1.5 text-xs font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-                            [class.bg-brand-accent]="viewMode() === 'outputs'"
-                            [class.text-brand-bg]="viewMode() === 'outputs'"
-                            [class.text-brand-text-muted]="viewMode() !== 'outputs'"
-                            [class.hover:text-brand-text]="viewMode() !== 'outputs'">
-                        Outputs ({{ socket.txDetails()?.outputs?.length || 0 }})
-                    </button>
-                </div>
-                <div class="mb-4 relative">
-                    @if (viewMode() === 'inputs') {
-                        <div class="relative flex items-center">
-                            <svg lucideSearch class="w-4 h-4 text-brand-text-muted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"></svg>
-                            <input type="text" [ngModel]="inputSearchQuery()" (ngModelChange)="updateSearchQuery('inputs', $event)" placeholder="Search inputs by address or label..."
-                            class="w-full bg-brand-bg border border-brand-card-border text-brand-text text-xs rounded-lg block py-2.5 pr-20 pl-10 outline-none focus:border-brand-accent/50 transition"/>
-                            <div class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-brand-text-muted bg-brand-card px-2 py-0.5 rounded border border-brand-card-border pointer-events-none" title="Filtered Results">
-                                {{ filteredInputs().length }}
-                            </div>
-                        </div>
-                    } @else {
-                        <div class="relative flex items-center">
-                            <svg lucideSearch class="w-4 h-4 text-brand-text-muted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"></svg>
-                            <input type="text" [ngModel]="outputSearchQuery()" (ngModelChange)="updateSearchQuery('outputs', $event)" placeholder="Search outputs by address or label..."
-                            class="w-full bg-brand-bg border border-brand-card-border text-brand-text text-xs rounded-lg block py-2.5 pr-20 pl-10 outline-none focus:border-brand-accent/50 transition"/>
-                            <div class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-brand-text-muted bg-brand-card px-2 py-0.5 rounded border border-brand-card-border pointer-events-none" title="Filtered Results">
-                                {{ filteredOutputs().length }}
-                            </div>
-                        </div>
                     }
-                </div>
 
-                @if (socket.isCoordinator()) {
-                <div class="flex justify-end mb-2">
-                    @if (viewMode() === 'inputs') {
-                        <button id="btn-verify-all-inputs" (click)="verifyAllInputs()" class="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 px-2 py-1 rounded transition border border-transparent hover:border-emerald-500/20 flex items-center gap-1 cursor-pointer">
-                            <svg lucideCheckCircle class="w-3 h-3"></svg> Verify All Inputs
-                        </button>
-                    }
-                    @if (viewMode() === 'outputs') {
-                        <button id="btn-verify-all-outputs" (click)="verifyAllOutputs()" class="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 px-2 py-1 rounded transition border border-transparent hover:border-emerald-500/20 flex items-center gap-1 cursor-pointer">
-                            <svg lucideCheckCircle class="w-3 h-3"></svg> Verify All Outputs
-                        </button>
-                    }
-                </div>
-                }
+                    <div class="space-y-3 flex-grow overflow-y-auto max-h-[400px] pr-2 custom-scrollbar">
+                        @if (viewMode() === 'inputs') {
+                            @for (input of filteredInputs(); track $index) {
+                                <!-- Input Card Container -->
+                                <div class="flex flex-col sm:flex-row items-stretch bg-brand-bg rounded-xl border transition-all overflow-hidden address-card" 
+                                    [class.border-emerald-500]="isWhitelisted(input.address)" 
+                                    [class.border-brand-card-border]="!isWhitelisted(input.address)">
+                                    
+                                    <!-- Left/Top Column: Status -->
+                                    <div class="verification-badge flex sm:flex-col items-center justify-center p-3 w-full sm:w-28 shrink-0 border-b sm:border-b-0 sm:border-r border-brand-card-border/80 gap-2 sm:gap-0">
+                                        @if (isWhitelisted(input.address)) {
+                                            <svg lucideShieldCheck class="w-5 h-5 text-emerald-500 sm:mb-1.5"></svg>
+                                            <span class="text-[9px] font-bold text-emerald-500 uppercase tracking-wider text-center">Verified Input</span>
+                                        } @else {
+                                            <svg lucideShieldAlert class="w-5 h-5 text-brand-text-muted sm:mb-1.5"></svg>
+                                            <span class="text-[9px] font-bold text-brand-text-muted uppercase tracking-wider text-center">UnVerified Input</span>
+                                        }
+                                    </div>
 
-                <div class="space-y-3 flex-grow overflow-y-auto max-h-[400px] pr-2 custom-scrollbar">
-                    @if (viewMode() === 'inputs') {
-                        @for (input of filteredInputs(); track $index) {
-                            <!-- Input Card Container -->
+                                    <!-- Middle & Right Content Wrapper -->
+                                    <div class="flex flex-1 items-center justify-between p-3 gap-4">
+                                        
+                                        <!-- Middle Column: Details -->
+                                        <div class="flex flex-col gap-2 flex-1 min-w-0">
+                                            <div class="flex items-center gap-2 flex-wrap">
+                                                <!-- Label Badge -->
+                                                @if (socket.isCoordinator()) {
+                                                    <button id="btn-label-input-{{ $index }}" (click)="openAddressLabelModal(input.address)" class="text-xs text-brand-text bg-brand-card hover:bg-brand-card-border/50 px-3 py-1 rounded border border-brand-card-border font-medium shadow-sm transition flex items-center gap-1.5 cursor-pointer group/addrlabel">
+                                                        @if (getAddressLabel(input.address); as label) {
+                                                            <span class="font-bold">{{ label }}</span>
+                                                            <svg lucideEdit2 class="w-3 h-3 text-brand-text-muted group-hover/addrlabel:text-brand-accent opacity-0 group-hover/addrlabel:opacity-100 transition"></svg>
+                                                        } @else {
+                                                            <span class="text-brand-accent/90 italic">Add Label</span>
+                                                            <span class="text-brand-text-muted">#{{ $index }}</span>
+                                                            <svg lucideTag class="w-3 h-3 text-brand-accent/50 group-hover/addrlabel:text-brand-accent"></svg>
+                                                        }
+                                                    </button>
+                                                } @else {
+                                                    <span class="text-xs text-brand-text bg-brand-card px-3 py-1 rounded border border-brand-card-border font-medium shadow-sm">
+                                                        {{ getAddressLabel(input.address) || 'Input #' + $index }}
+                                                    </span>
+                                                }
+
+                                                <div class="text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border script-type-badge script-type-{{ input.scriptType.toLowerCase() }} inline-flex items-center cursor-help"
+                                                        [title]="getScriptTypeInfo(input.scriptType).tooltip"
+                                                        [class.bg-emerald-500_10]="input.scriptType === 'P2TR'"
+                                                        [class.text-emerald-400]="input.scriptType === 'P2TR'"
+                                                        [class.border-emerald-500_30]="input.scriptType === 'P2TR'"
+                                                        [class.bg-purple-500_10]="input.scriptType === 'P2WSH' || input.scriptType === 'P2WPKH'"
+                                                        [class.text-purple-400]="input.scriptType === 'P2WSH' || input.scriptType === 'P2WPKH'"
+                                                        [class.border-purple-500_30]="input.scriptType === 'P2WSH' || input.scriptType === 'P2WPKH'"
+                                                        [class.bg-amber-500_10]="input.scriptType === 'P2SH'"
+                                                        [class.text-amber-400]="input.scriptType === 'P2SH'"
+                                                        [class.border-amber-500_30]="input.scriptType === 'P2SH'"
+                                                        [class.bg-slate-500_10]="input.scriptType === 'P2PKH' || input.scriptType === 'UNKNOWN'"
+                                                        [class.text-slate-400]="input.scriptType === 'P2PKH' || input.scriptType === 'UNKNOWN'"
+                                                        [class.border-slate-500_30]="input.scriptType === 'P2PKH' || input.scriptType === 'UNKNOWN'">
+                                                    {{ getScriptTypeInfo(input.scriptType).label }}
+                                                </div>
+
+                                                <!-- Paths Modal Trigger -->
+                                                <button (click)="openPathModal('Input #' + $index + (getAddressLabel(input.address) ? ' (' + getAddressLabel(input.address) + ')' : ''), input.derivationPaths)"
+                                                        class="text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border border-cyan-500/30 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 hover:border-cyan-500/50 transition-colors cursor-pointer inline-flex items-center"
+                                                        title="View BIP-32 Derivation Paths">
+                                                    PATHS
+                                                </button>
+
+                                                <!-- vOut Badge -->
+                                                <div id="badge-input-vout-{{ $index }}" 
+                                                    class="badge-vout text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border border-brand-card-border bg-brand-bg text-brand-text-muted cursor-help inline-flex items-center" 
+                                                    title="UTXO Output Index: Indicates which output from the previous transaction is being spent.">
+                                                    vOut: {{ input.vout }}
+                                                </div>
+
+                                                @if (input.isRbfEnabled) {
+                                                    <div id="badge-input-rbf-{{ $index }}" class="bg-blue-500/10 text-blue-400 border border-blue-500/30 text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded cursor-help inline-flex items-center" title="Replace-By-Fee (RBF) Enabled: This input permits mempool fee bumping.">
+                                                        RBF
+                                                    </div>
+                                                }
+                                            </div>
+                                            
+                                            <!-- Address Box -->
+                                            <div class="flex items-center justify-between bg-brand-card border border-brand-card-border rounded-lg pl-3 pr-3 py-2 group">
+                                                <span class="font-mono text-[10px] sm:text-[11px] break-all mr-2 flex-1 leading-none"
+                                                [class.select-all]="socket.currentConstraints()?.canViewDetails !== false">
+                                                    @if (socket.currentConstraints()?.canViewDetails === false) {
+                                                        <span class="text-brand-text-muted">••••••••••••••••••••••••••••••••••••••••</span>
+                                                    } @else {
+                                                        <span class="text-brand-accent font-bold">{{ splitAddress(input.address).prefix }}</span><span class="text-brand-text-muted">{{ splitAddress(input.address).body }}</span><span class="text-brand-accent font-bold">{{ splitAddress(input.address).checksum }}</span>
+                                                    }
+                                                </span>
+                                                
+                                                <button (click)="socket.currentConstraints()?.canViewDetails === false ? null : copyAddress(input.address)" 
+                                                        [disabled]="socket.currentConstraints()?.canViewDetails === false"
+                                                        class="relative group/tooltip shrink-0 focus:outline-none cursor-pointer disabled:opacity-0">
+                                                    @if (copiedAddress() === input.address) {
+                                                        <svg lucideCheck class="w-4 h-4 transition-all duration-300 text-brand-accent scale-110"></svg>
+                                                    } @else {
+                                                        <svg lucideCopy class="w-4 h-4 transition-all duration-300 text-brand-text-muted group-hover:text-brand-text"></svg>
+                                                    }
+
+                                                    <!-- Tooltip -->
+                                                    <div class="absolute -top-9 left-1/2 -translate-x-1/2 bg-brand-card-border text-brand-text text-[10px] font-bold px-2.5 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-brand-card-border shadow-xl z-[100]">
+                                                        {{ copiedAddress() === input.address ? 'Copied!' : 'Copy Address' }}
+                                                    </div>
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <!-- Right Column: Amount & Action -->
+                                        <div class="flex flex-col items-end justify-between gap-3 shrink-0 min-w-[130px]">
+                                            <div class="text-brand-text font-medium text-sm text-right">
+                                                {{ socket.currentConstraints()?.canViewDetails === false ? '••••••••' : (input.amount / 100000000 | number:'1.8-8') }} <span class="text-brand-text-muted">BTC</span>
+                                            </div>
+                                            
+                                            @if (socket.isCoordinator()) {
+                                                <button (click)="toggleWhitelist(input.address)" 
+                                                        class="w-full py-1.5 px-4 rounded-lg transition-all text-xs font-bold text-center shadow-sm border cursor-pointer"
+                                                        [class]="isWhitelisted(input.address) 
+                                                            ? 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/50' 
+                                                            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 hover:border-emerald-500/50'">
+                                                    {{ isWhitelisted(input.address) ? 'Revoke' : 'Verify' }}
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                            @if ((socket.txDetails()?.inputsList?.length || 0) === 0) { 
+                                <div class="text-center py-8 text-brand-text-muted text-sm">No input data available.</div> 
+                            } @else if (filteredInputs().length === 0) {
+                                <div class="text-center py-8 text-brand-text-muted text-sm">No inputs match your search.</div>
+                            }
+                        }
+
+                        @if (viewMode() === 'outputs') {
+                            @for (out of filteredOutputs(); track $index) {
+                            <!-- Output Card Container -->
                             <div class="flex flex-col sm:flex-row items-stretch bg-brand-bg rounded-xl border transition-all overflow-hidden address-card" 
-                                [class.border-emerald-500]="isWhitelisted(input.address)" 
-                                [class.border-brand-card-border]="!isWhitelisted(input.address)">
+                                [class.border-emerald-500]="isWhitelisted(out.address)" 
+                                [class.border-amber-500]="out.isChange" 
+                                [class.border-rose-900]="!out.isChange && !isWhitelisted(out.address) && (socket.roomState()?.whitelist?.length || 0) > 0" 
+                                [class.border-brand-card-border]="!out.isChange && !isWhitelisted(out.address) && (!socket.roomState()?.whitelist || socket.roomState()?.whitelist?.length === 0)">
                                 
                                 <!-- Left/Top Column: Status -->
                                 <div class="verification-badge flex sm:flex-col items-center justify-center p-3 w-full sm:w-28 shrink-0 border-b sm:border-b-0 sm:border-r border-brand-card-border/80 gap-2 sm:gap-0">
-                                    @if (isWhitelisted(input.address)) {
+                                    @if (out.isChange) {
+                                        <svg lucideShieldOff class="w-5 h-5 text-amber-500 sm:mb-1.5"></svg>
+                                        <span class="text-[9px] font-bold text-amber-500 uppercase tracking-wider text-center">Change Output</span>
+                                    } @else if (isWhitelisted(out.address)) {
                                         <svg lucideShieldCheck class="w-5 h-5 text-emerald-500 sm:mb-1.5"></svg>
-                                        <span class="text-[9px] font-bold text-emerald-500 uppercase tracking-wider text-center">Verified Input</span>
+                                        <span class="text-[9px] font-bold text-emerald-500 uppercase tracking-wider text-center">Verified Output</span>
+                                    } @else if ((socket.roomState()?.whitelist?.length || 0) > 0) {
+                                        <svg lucideShieldAlert class="w-5 h-5 text-rose-500 sm:mb-1.5"></svg>
+                                        <span class="text-[9px] font-bold text-rose-500 uppercase tracking-wider text-center">Unverified Output</span>
                                     } @else {
                                         <svg lucideShieldAlert class="w-5 h-5 text-brand-text-muted sm:mb-1.5"></svg>
-                                        <span class="text-[9px] font-bold text-brand-text-muted uppercase tracking-wider text-center">UnVerified Input</span>
+                                        <span class="text-[9px] font-bold text-brand-text-muted uppercase tracking-wider text-center">Unverified Output</span>
                                     }
                                 </div>
 
                                 <!-- Middle & Right Content Wrapper -->
                                 <div class="flex flex-1 items-center justify-between p-3 gap-4">
-                                    
+                                        
                                     <!-- Middle Column: Details -->
                                     <div class="flex flex-col gap-2 flex-1 min-w-0">
                                         <div class="flex items-center gap-2 flex-wrap">
                                             <!-- Label Badge -->
                                             @if (socket.isCoordinator()) {
-                                                <button id="btn-label-input-{{ $index }}" (click)="openAddressLabelModal(input.address)" class="text-xs text-brand-text bg-brand-card hover:bg-brand-card-border/50 px-3 py-1 rounded border border-brand-card-border font-medium shadow-sm transition flex items-center gap-1.5 cursor-pointer group/addrlabel">
-                                                    @if (getAddressLabel(input.address); as label) {
+                                                <button id="btn-label-output-{{ $index }}" (click)="openAddressLabelModal(out.address)" class="text-xs text-brand-text bg-brand-card hover:bg-brand-card-border/50 px-3 py-1 rounded border border-brand-card-border font-medium shadow-sm transition flex items-center gap-1.5 cursor-pointer group/addrlabel">
+                                                    @if (getAddressLabel(out.address); as label) {
                                                         <span class="font-bold">{{ label }}</span>
                                                         <svg lucideEdit2 class="w-3 h-3 text-brand-text-muted group-hover/addrlabel:text-brand-accent opacity-0 group-hover/addrlabel:opacity-100 transition"></svg>
                                                     } @else {
@@ -2182,63 +2466,51 @@
                                                 </button>
                                             } @else {
                                                 <span class="text-xs text-brand-text bg-brand-card px-3 py-1 rounded border border-brand-card-border font-medium shadow-sm">
-                                                    {{ getAddressLabel(input.address) || 'Input #' + $index }}
+                                                    {{ getAddressLabel(out.address) || 'Output #' + $index }}
                                                 </span>
                                             }
 
-                                            <div class="text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border script-type-badge script-type-{{ input.scriptType.toLowerCase() }} inline-flex items-center cursor-help"
-                                                    [title]="getScriptTypeInfo(input.scriptType).tooltip"
-                                                    [class.bg-emerald-500_10]="input.scriptType === 'P2TR'"
-                                                    [class.text-emerald-400]="input.scriptType === 'P2TR'"
-                                                    [class.border-emerald-500_30]="input.scriptType === 'P2TR'"
-                                                    [class.bg-purple-500_10]="input.scriptType === 'P2WSH' || input.scriptType === 'P2WPKH'"
-                                                    [class.text-purple-400]="input.scriptType === 'P2WSH' || input.scriptType === 'P2WPKH'"
-                                                    [class.border-purple-500_30]="input.scriptType === 'P2WSH' || input.scriptType === 'P2WPKH'"
-                                                    [class.bg-amber-500_10]="input.scriptType === 'P2SH'"
-                                                    [class.text-amber-400]="input.scriptType === 'P2SH'"
-                                                    [class.border-amber-500_30]="input.scriptType === 'P2SH'"
-                                                    [class.bg-slate-500_10]="input.scriptType === 'P2PKH' || input.scriptType === 'UNKNOWN'"
-                                                    [class.text-slate-400]="input.scriptType === 'P2PKH' || input.scriptType === 'UNKNOWN'"
-                                                    [class.border-slate-500_30]="input.scriptType === 'P2PKH' || input.scriptType === 'UNKNOWN'">
-                                                {{ getScriptTypeInfo(input.scriptType).label }}
+                                            <!-- Script Type Badge -->
+                                            <div class="text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border script-type-badge script-type-{{ out.scriptType.toLowerCase() }} inline-flex items-center cursor-help"
+                                                    [title]="getScriptTypeInfo(out.scriptType).tooltip"
+                                                    [class.bg-emerald-500_10]="out.scriptType === 'P2TR'"
+                                                    [class.text-emerald-400]="out.scriptType === 'P2TR'"
+                                                    [class.border-emerald-500_30]="out.scriptType === 'P2TR'"
+                                                    [class.bg-purple-500_10]="out.scriptType === 'P2WSH' || out.scriptType === 'P2WPKH'"
+                                                    [class.text-purple-400]="out.scriptType === 'P2WSH' || out.scriptType === 'P2WPKH'"
+                                                    [class.border-purple-500_30]="out.scriptType === 'P2WSH' || out.scriptType === 'P2WPKH'"
+                                                    [class.bg-amber-500_10]="out.scriptType === 'P2SH'"
+                                                    [class.text-amber-400]="out.scriptType === 'P2SH'"
+                                                    [class.border-amber-500_30]="out.scriptType === 'P2SH'"
+                                                    [class.bg-slate-500_10]="out.scriptType === 'P2PKH' || out.scriptType === 'UNKNOWN'"
+                                                    [class.text-slate-400]="out.scriptType === 'P2PKH' || out.scriptType === 'UNKNOWN'"
+                                                    [class.border-slate-500_30]="out.scriptType === 'P2PKH' || out.scriptType === 'UNKNOWN'">
+                                                {{ getScriptTypeInfo(out.scriptType).label }}
                                             </div>
 
                                             <!-- Paths Modal Trigger -->
-                                            <button (click)="openPathModal('Input #' + $index + (getAddressLabel(input.address) ? ' (' + getAddressLabel(input.address) + ')' : ''), input.derivationPaths)"
+                                            <button (click)="openPathModal((out.isChange ? 'Change Output #' : 'Output #') + $index + (getAddressLabel(out.address) ? ' (' + getAddressLabel(out.address) + ')' : ''), out.derivationPaths)"
                                                     class="text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border border-cyan-500/30 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 hover:border-cyan-500/50 transition-colors cursor-pointer inline-flex items-center"
                                                     title="View BIP-32 Derivation Paths">
                                                 PATHS
                                             </button>
-
-                                            <!-- vOut Badge -->
-                                            <div id="badge-input-vout-{{ $index }}" 
-                                                class="badge-vout text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border border-brand-card-border bg-brand-bg text-brand-text-muted cursor-help inline-flex items-center" 
-                                                title="UTXO Output Index: Indicates which output from the previous transaction is being spent.">
-                                                vOut: {{ input.vout }}
-                                            </div>
-
-                                            @if (input.isRbfEnabled) {
-                                                <div id="badge-input-rbf-{{ $index }}" class="bg-blue-500/10 text-blue-400 border border-blue-500/30 text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded cursor-help inline-flex items-center" title="Replace-By-Fee (RBF) Enabled: This input permits mempool fee bumping.">
-                                                    RBF
-                                                </div>
-                                            }
                                         </div>
                                         
                                         <!-- Address Box -->
                                         <div class="flex items-center justify-between bg-brand-card border border-brand-card-border rounded-lg pl-3 pr-3 py-2 group">
                                             <span class="font-mono text-[10px] sm:text-[11px] break-all mr-2 flex-1 leading-none"
-                                              [class.select-all]="socket.currentConstraints()?.canViewDetails !== false">
+                                                [class.select-all]="socket.currentConstraints()?.canViewDetails !== false">
                                                 @if (socket.currentConstraints()?.canViewDetails === false) {
                                                     <span class="text-brand-text-muted">••••••••••••••••••••••••••••••••••••••••</span>
                                                 } @else {
-                                                    <span class="text-brand-accent font-bold">{{ splitAddress(input.address).prefix }}</span><span class="text-brand-text-muted">{{ splitAddress(input.address).body }}</span><span class="text-brand-accent font-bold">{{ splitAddress(input.address).checksum }}</span>
+                                                    <span class="text-brand-accent font-bold">{{ splitAddress(out.address).prefix }}</span><span class="text-brand-text-muted">{{ splitAddress(out.address).body }}</span><span class="text-brand-accent font-bold">{{ splitAddress(out.address).checksum }}</span>
                                                 }
                                             </span>
                                             
-                                            <button (click)="socket.currentConstraints()?.canViewDetails === false ? null : copyAddress(input.address)" 
+                                            <button (click)="socket.currentConstraints()?.canViewDetails === false ? null : copyAddress(out.address)" 
                                                     [disabled]="socket.currentConstraints()?.canViewDetails === false"
                                                     class="relative group/tooltip shrink-0 focus:outline-none cursor-pointer disabled:opacity-0">
-                                                @if (copiedAddress() === input.address) {
+                                                @if (copiedAddress() === out.address) {
                                                     <svg lucideCheck class="w-4 h-4 transition-all duration-300 text-brand-accent scale-110"></svg>
                                                 } @else {
                                                     <svg lucideCopy class="w-4 h-4 transition-all duration-300 text-brand-text-muted group-hover:text-brand-text"></svg>
@@ -2246,7 +2518,7 @@
 
                                                 <!-- Tooltip -->
                                                 <div class="absolute -top-9 left-1/2 -translate-x-1/2 bg-brand-card-border text-brand-text text-[10px] font-bold px-2.5 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-brand-card-border shadow-xl z-[100]">
-                                                    {{ copiedAddress() === input.address ? 'Copied!' : 'Copy Address' }}
+                                                    {{ copiedAddress() === out.address ? 'Copied!' : 'Copy Address' }}
                                                 </div>
                                             </button>
                                         </div>
@@ -2255,368 +2527,123 @@
                                     <!-- Right Column: Amount & Action -->
                                     <div class="flex flex-col items-end justify-between gap-3 shrink-0 min-w-[130px]">
                                         <div class="text-brand-text font-medium text-sm text-right">
-                                            {{ socket.currentConstraints()?.canViewDetails === false ? '••••••••' : (input.amount / 100000000 | number:'1.8-8') }} <span class="text-brand-text-muted">BTC</span>
+                                            {{ socket.currentConstraints()?.canViewDetails === false ? '••••••••' : (out.amount / 100000000 | number:'1.8-8') }} <span class="text-brand-text-muted">BTC</span>
                                         </div>
                                         
                                         @if (socket.isCoordinator()) {
-                                            <button (click)="toggleWhitelist(input.address)" 
+                                            <button (click)="toggleWhitelist(out.address)" 
                                                     class="w-full py-1.5 px-4 rounded-lg transition-all text-xs font-bold text-center shadow-sm border cursor-pointer"
-                                                    [class]="isWhitelisted(input.address) 
+                                                    [class]="isWhitelisted(out.address) 
                                                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/50' 
                                                         : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 hover:border-emerald-500/50'">
-                                                {{ isWhitelisted(input.address) ? 'Revoke' : 'Verify' }}
+                                                {{ isWhitelisted(out.address) ? 'Revoke' : 'Verify' }}
                                             </button>
                                         }
                                     </div>
                                 </div>
                             </div>
-                        }
-                        @if ((socket.txDetails()?.inputsList?.length || 0) === 0) { 
-                            <div class="text-center py-8 text-brand-text-muted text-sm">No input data available.</div> 
-                        } @else if (filteredInputs().length === 0) {
-                            <div class="text-center py-8 text-brand-text-muted text-sm">No inputs match your search.</div>
-                        }
-                    }
-
-                    @if (viewMode() === 'outputs') {
-                        @for (out of filteredOutputs(); track $index) {
-                        <!-- Output Card Container -->
-                        <div class="flex flex-col sm:flex-row items-stretch bg-brand-bg rounded-xl border transition-all overflow-hidden address-card" 
-                            [class.border-emerald-500]="isWhitelisted(out.address)" 
-                            [class.border-amber-500]="out.isChange" 
-                            [class.border-rose-900]="!out.isChange && !isWhitelisted(out.address) && (socket.roomState()?.whitelist?.length || 0) > 0" 
-                            [class.border-brand-card-border]="!out.isChange && !isWhitelisted(out.address) && (!socket.roomState()?.whitelist || socket.roomState()?.whitelist?.length === 0)">
-                            
-                            <!-- Left/Top Column: Status -->
-                            <div class="verification-badge flex sm:flex-col items-center justify-center p-3 w-full sm:w-28 shrink-0 border-b sm:border-b-0 sm:border-r border-brand-card-border/80 gap-2 sm:gap-0">
-                                @if (out.isChange) {
-                                    <svg lucideShieldOff class="w-5 h-5 text-amber-500 sm:mb-1.5"></svg>
-                                    <span class="text-[9px] font-bold text-amber-500 uppercase tracking-wider text-center">Change Output</span>
-                                } @else if (isWhitelisted(out.address)) {
-                                    <svg lucideShieldCheck class="w-5 h-5 text-emerald-500 sm:mb-1.5"></svg>
-                                    <span class="text-[9px] font-bold text-emerald-500 uppercase tracking-wider text-center">Verified Output</span>
-                                } @else if ((socket.roomState()?.whitelist?.length || 0) > 0) {
-                                    <svg lucideShieldAlert class="w-5 h-5 text-rose-500 sm:mb-1.5"></svg>
-                                    <span class="text-[9px] font-bold text-rose-500 uppercase tracking-wider text-center">Unverified Output</span>
-                                } @else {
-                                    <svg lucideShieldAlert class="w-5 h-5 text-brand-text-muted sm:mb-1.5"></svg>
-                                    <span class="text-[9px] font-bold text-brand-text-muted uppercase tracking-wider text-center">Unverified Output</span>
-                                }
-                            </div>
-
-                            <!-- Middle & Right Content Wrapper -->
-                            <div class="flex flex-1 items-center justify-between p-3 gap-4">
-                                    
-                                <!-- Middle Column: Details -->
-                                <div class="flex flex-col gap-2 flex-1 min-w-0">
-                                    <div class="flex items-center gap-2 flex-wrap">
-                                        <!-- Label Badge -->
-                                        @if (socket.isCoordinator()) {
-                                            <button id="btn-label-output-{{ $index }}" (click)="openAddressLabelModal(out.address)" class="text-xs text-brand-text bg-brand-card hover:bg-brand-card-border/50 px-3 py-1 rounded border border-brand-card-border font-medium shadow-sm transition flex items-center gap-1.5 cursor-pointer group/addrlabel">
-                                                @if (getAddressLabel(out.address); as label) {
-                                                    <span class="font-bold">{{ label }}</span>
-                                                    <svg lucideEdit2 class="w-3 h-3 text-brand-text-muted group-hover/addrlabel:text-brand-accent opacity-0 group-hover/addrlabel:opacity-100 transition"></svg>
-                                                } @else {
-                                                    <span class="text-brand-accent/90 italic">Add Label</span>
-                                                    <span class="text-brand-text-muted">#{{ $index }}</span>
-                                                    <svg lucideTag class="w-3 h-3 text-brand-accent/50 group-hover/addrlabel:text-brand-accent"></svg>
-                                                }
-                                            </button>
-                                        } @else {
-                                            <span class="text-xs text-brand-text bg-brand-card px-3 py-1 rounded border border-brand-card-border font-medium shadow-sm">
-                                                {{ getAddressLabel(out.address) || 'Output #' + $index }}
-                                            </span>
-                                        }
-
-                                        <!-- Script Type Badge -->
-                                        <div class="text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border script-type-badge script-type-{{ out.scriptType.toLowerCase() }} inline-flex items-center cursor-help"
-                                                [title]="getScriptTypeInfo(out.scriptType).tooltip"
-                                                [class.bg-emerald-500_10]="out.scriptType === 'P2TR'"
-                                                [class.text-emerald-400]="out.scriptType === 'P2TR'"
-                                                [class.border-emerald-500_30]="out.scriptType === 'P2TR'"
-                                                [class.bg-purple-500_10]="out.scriptType === 'P2WSH' || out.scriptType === 'P2WPKH'"
-                                                [class.text-purple-400]="out.scriptType === 'P2WSH' || out.scriptType === 'P2WPKH'"
-                                                [class.border-purple-500_30]="out.scriptType === 'P2WSH' || out.scriptType === 'P2WPKH'"
-                                                [class.bg-amber-500_10]="out.scriptType === 'P2SH'"
-                                                [class.text-amber-400]="out.scriptType === 'P2SH'"
-                                                [class.border-amber-500_30]="out.scriptType === 'P2SH'"
-                                                [class.bg-slate-500_10]="out.scriptType === 'P2PKH' || out.scriptType === 'UNKNOWN'"
-                                                [class.text-slate-400]="out.scriptType === 'P2PKH' || out.scriptType === 'UNKNOWN'"
-                                                [class.border-slate-500_30]="out.scriptType === 'P2PKH' || out.scriptType === 'UNKNOWN'">
-                                            {{ getScriptTypeInfo(out.scriptType).label }}
-                                        </div>
-
-                                        <!-- Paths Modal Trigger -->
-                                        <button (click)="openPathModal((out.isChange ? 'Change Output #' : 'Output #') + $index + (getAddressLabel(out.address) ? ' (' + getAddressLabel(out.address) + ')' : ''), out.derivationPaths)"
-                                                class="text-[9px] uppercase tracking-wider font-bold px-2 py-0.5 rounded border border-cyan-500/30 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 hover:border-cyan-500/50 transition-colors cursor-pointer inline-flex items-center"
-                                                title="View BIP-32 Derivation Paths">
-                                            PATHS
-                                        </button>
-                                    </div>
-                                    
-                                    <!-- Address Box -->
-                                    <div class="flex items-center justify-between bg-brand-card border border-brand-card-border rounded-lg pl-3 pr-3 py-2 group">
-                                        <span class="font-mono text-[10px] sm:text-[11px] break-all mr-2 flex-1 leading-none"
-                                              [class.select-all]="socket.currentConstraints()?.canViewDetails !== false">
-                                            @if (socket.currentConstraints()?.canViewDetails === false) {
-                                                <span class="text-brand-text-muted">••••••••••••••••••••••••••••••••••••••••</span>
-                                            } @else {
-                                                <span class="text-brand-accent font-bold">{{ splitAddress(out.address).prefix }}</span><span class="text-brand-text-muted">{{ splitAddress(out.address).body }}</span><span class="text-brand-accent font-bold">{{ splitAddress(out.address).checksum }}</span>
-                                            }
-                                        </span>
-                                        
-                                        <button (click)="socket.currentConstraints()?.canViewDetails === false ? null : copyAddress(out.address)" 
-                                                [disabled]="socket.currentConstraints()?.canViewDetails === false"
-                                                class="relative group/tooltip shrink-0 focus:outline-none cursor-pointer disabled:opacity-0">
-                                            @if (copiedAddress() === out.address) {
-                                                <svg lucideCheck class="w-4 h-4 transition-all duration-300 text-brand-accent scale-110"></svg>
-                                            } @else {
-                                                <svg lucideCopy class="w-4 h-4 transition-all duration-300 text-brand-text-muted group-hover:text-brand-text"></svg>
-                                            }
-
-                                            <!-- Tooltip -->
-                                            <div class="absolute -top-9 left-1/2 -translate-x-1/2 bg-brand-card-border text-brand-text text-[10px] font-bold px-2.5 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none whitespace-nowrap border border-brand-card-border shadow-xl z-[100]">
-                                                {{ copiedAddress() === out.address ? 'Copied!' : 'Copy Address' }}
-                                            </div>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <!-- Right Column: Amount & Action -->
-                                <div class="flex flex-col items-end justify-between gap-3 shrink-0 min-w-[130px]">
-                                    <div class="text-brand-text font-medium text-sm text-right">
-                                        {{ socket.currentConstraints()?.canViewDetails === false ? '••••••••' : (out.amount / 100000000 | number:'1.8-8') }} <span class="text-brand-text-muted">BTC</span>
-                                    </div>
-                                    
-                                    @if (socket.isCoordinator()) {
-                                        <button (click)="toggleWhitelist(out.address)" 
-                                                class="w-full py-1.5 px-4 rounded-lg transition-all text-xs font-bold text-center shadow-sm border cursor-pointer"
-                                                [class]="isWhitelisted(out.address) 
-                                                    ? 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/50' 
-                                                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 hover:border-emerald-500/50'">
-                                            {{ isWhitelisted(out.address) ? 'Revoke' : 'Verify' }}
-                                        </button>
-                                    }
-                                </div>
-                            </div>
-                        </div>
-                        }
-                        @if (!socket.txDetails()) { 
-                            <div class="text-brand-text-muted text-sm text-center">Parsing transaction data...</div> 
-                        } @else if (filteredOutputs().length === 0 && (socket.txDetails()?.outputs?.length || 0) > 0) {
-                            <div class="text-center py-8 text-brand-text-muted text-sm">No outputs match your search.</div>
-                        }
-                    }
-                </div>
-            </div> 
-            @if (blurStates()['transaction-details']) {
-                <div class="absolute inset-0 flex items-center justify-center z-10 mt-10">
-                <button (click)="togglePrivacyBlur('transaction-details')" class="bg-brand-card-border/90 text-brand-text hover:bg-brand-card-border px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 border border-brand-card-border shadow-xl backdrop-blur-sm transition-colors cursor-pointer">
-                    <svg lucideEyeOff class="w-3.5 h-3.5"></svg>
-                    Hidden for Privacy
-                </button>
-                </div>
-            }
-        </div>
-    </div>
-
-    <div class="lg:col-span-1">
-        <div id="card-signers-list" class="bg-brand-card border border-brand-card-border rounded-xl p-6 h-full flex flex-col relative overflow-hidden">
-            
-            <div class="flex justify-between items-center mb-4 relative z-20">
-                <h2 class="text-lg font-semibold text-brand-text flex items-center gap-2">
-                    <svg lucideUsers class="w-5 h-5 text-brand-text-muted"></svg>
-                    Signers <span class="text-brand-text-muted text-sm font-medium">({{ socket.signerCount() }} Signed)</span>
-                </h2>
-                
-                <button id="btn-reveal-signers"
-                    (click)="socket.currentConstraints()?.canViewSigners === false ? null : togglePrivacyBlur('signers')" 
-                    class="p-2 rounded-lg hover:bg-brand-card-border/50 transition-colors flex items-center gap-2"
-                    [class.cursor-pointer]="socket.currentConstraints()?.canViewSigners !== false"
-                    [class.cursor-not-allowed]="socket.currentConstraints()?.canViewSigners === false"
-                    [class.text-amber-500]="!blurStates().signers && socket.currentConstraints()?.canViewSigners !== false"
-                    [class.text-brand-text-muted]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false"
-                    [title]="socket.currentConstraints()?.canViewSigners === false ? 'Your role restricts viewing signers.' : blurStates().signers ? 'Reveal Signers' : 'Hide Signers'">
-                    
-                    @if (socket.currentConstraints()?.canViewSigners === false) {
-                        <svg lucideLock class="w-5 h-5 text-rose-500/50"></svg>
-                    } @else if (blurStates().signers) {
-                        <svg lucideEyeOff class="w-5 h-5"></svg>
-                    } @else {
-                        <svg lucideEye class="w-5 h-5"></svg>
-                    }
-                </button>
-            </div>
-
-            <div class="relative flex-grow flex flex-col">
-                <div class="transition-all duration-300 flex-grow"
-                     [class.blur-md]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false"
-                     [class.opacity-30]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false"
-                     [class.select-none]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false"
-                     [class.pointer-events-none]="blurStates().signers || socket.currentConstraints()?.canViewSigners === false">
-                    
-                    <!-- MuSig2 2-Step Progress Indicator -->
-                    @if (socket.roomState()?.protocol === 'musig2') {
-                        @let phase = socket.ceremonyPhase();
-                        @let isRound1 = phase === 'GATHERING_NONCES' || phase === 'AGGREGATING_NONCES';
-                        @let isAggregating = phase === 'AGGREGATING_NONCES';
-
-                        <div class="mb-4 px-1">
-                            <div class="flex items-center justify-between mb-2">
-                                <span class="text-[11px] font-bold uppercase tracking-wider text-brand-accent flex items-center gap-1.5">
-                                    @if (isAggregating) {
-                                        <svg lucideLoader2 class="w-3.5 h-3.5 animate-spin"></svg>
-                                        <span>Step 1 Complete · Aggregating Nonces...</span>
-                                    } @else if (isRound1) {
-                                        <span>Step 1 of 2 · Collect Nonces</span>
-                                    } @else {
-                                        <span>Step 2 of 2 · Collect Signatures</span>
-                                    }
-                                </span>
-                                <span class="text-[10px] font-mono text-brand-text-muted">
-                                    {{ isRound1 ? (socket.nonceCount() + '/' + socket.signerThreshold()) : (socket.signerCount() + '/' + socket.signerThreshold()) }}
-                                </span>
-                            </div>
-
-                            <div class="flex items-center">
-                                <!-- Step 1 Node -->
-                                <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 border-brand-accent transition-all duration-500"
-                                     [class.bg-brand-accent/20]="phase === 'GATHERING_NONCES'"
-                                     [class.bg-brand-accent]="phase !== 'GATHERING_NONCES'">
-                                    @if (phase === 'GATHERING_NONCES') {
-                                        <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
-                                    } @else {
-                                        <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
-                                    }
-                                </div>
-
-                                <!-- Animated Connector Line -->
-                                <div class="w-10 h-0.5 bg-brand-card-border overflow-hidden relative">
-                                    <div class="h-full bg-brand-accent transition-all duration-1000 ease-in-out"
-                                         [class.w-0]="phase === 'GATHERING_NONCES'"
-                                         [class.w-full]="phase !== 'GATHERING_NONCES'"
-                                         [class.animate-pulse]="isAggregating"></div>
-                                </div>
-
-                                <!-- Step 2 Node -->
-                                <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 transition-all duration-500"
-                                     [class.border-brand-card-border]="isRound1"
-                                     [class.bg-brand-bg]="isRound1"
-                                     [class.border-brand-accent]="!isRound1"
-                                     [class.bg-brand-accent/20]="!isRound1 && !finalHex()"
-                                     [class.bg-brand-accent]="!isRound1 && finalHex()">
-                                    @if (!isRound1 && !finalHex()) {
-                                        <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
-                                    } @else if (finalHex()) {
-                                        <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
-                                    }
-                                </div>
-                            </div>
-
-                            <!-- Transition Cue Banner when Step 2 Begins -->
-                            @if (!isRound1 && !finalHex()) {
-                                <div class="mt-3 p-2.5 rounded-lg bg-brand-accent/10 border border-brand-accent/30 flex items-center gap-2 text-xs text-brand-accent font-medium animate-in fade-in slide-in-from-top-2 duration-300">
-                                    <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
-                                    <span>All nonces aggregated! Proceed to Step 2: Export & sign.</span>
-                                </div>
                             }
-                        </div>
-                    }
-
-                    <div class="space-y-4 overflow-y-auto custom-scrollbar max-h-[880px] pr-2">
-                        @for (signer of socket.signers(); track signer.fingerprint) {
-                            @let showNonceDone = !signer.signed && signer.hasNonce && (socket.ceremonyPhase() === 'GATHERING_NONCES' || socket.ceremonyPhase() === 'AGGREGATING_NONCES');
-                            @let isStepComplete = signer.signed || showNonceDone;
-
-                            <div class="p-4 rounded-xl flex flex-col border transition-all relative"
-                                 [class.bg-emerald-500/10]="isStepComplete"
-                                 [class.border-emerald-500/30]="isStepComplete"
-                                 [class.bg-brand-bg]="!isStepComplete"
-                                 [class.border-brand-card-border]="!isStepComplete">
-                                
-                                <!-- Top Row: Identity & Status -->
-                                <div class="flex items-start justify-between z-10 gap-3">
-                                    <div class="flex items-start gap-3 flex-1 min-w-0">
-                                        <div class="w-10 h-10 rounded-full flex items-center justify-center shrink-0 mt-0.5"
-                                             [class.bg-emerald-500/20]="isStepComplete"
-                                             [class.text-emerald-400]="isStepComplete"
-                                             [class.bg-brand-card]="!isStepComplete"
-                                             [class.text-brand-text-muted]="!isStepComplete">
-                                            @if (isStepComplete) {
-                                                <svg lucideCheckCircle class="w-5 h-5"></svg>
-                                            } @else {
-                                                <svg lucideUser class="w-5 h-5"></svg>
-                                            }
-                                        </div>
-                                        
-                                        <!-- Vertically Stacked Fingerprint & Label -->
-                                        <div class="flex flex-col flex-1 min-w-0">
-                                            <div class="flex items-center gap-1.5 px-1.5 mb-0.5">
-                                                <span class="text-[9px] uppercase tracking-widest font-bold text-brand-text-muted">Fingerprint</span>
-                                                <span class="text-[10px] font-mono text-brand-text font-bold">
-                                                    {{ socket.currentConstraints()?.canViewSigners === false ? '••••••••' : signer.fingerprint }}
-                                                </span>
-                                            </div>
-
-                                            @if (socket.isCoordinator()) {
-                                                <button id="btn-label-signer-{{ signer.fingerprint }}" (click)="openLabelModal(signer.fingerprint)" 
-                                                        class="text-sm flex items-center gap-2 hover:bg-brand-card-border/50 px-1.5 py-0.5 rounded transition group/label text-left cursor-pointer w-fit max-w-full">
-                                                    @if (getLabel(signer.fingerprint); as label) {
-                                                        <span class="text-brand-text font-bold truncate">{{ label }}</span>
-                                                        <svg lucideEdit2 class="w-3 h-3 text-brand-text-muted group-hover/label:text-brand-accent opacity-0 group-hover/label:opacity-100 transition shrink-0"></svg>
-                                                    } @else {
-                                                        <span class="text-brand-accent/90 italic font-medium pr-1">Add Label</span>
-                                                        <svg lucideTag class="w-3 h-3 text-brand-accent/50 group-hover/label:text-brand-accent shrink-0"></svg>
-                                                    }
-                                                </button>
-                                            } @else {
-                                                <div class="text-brand-text font-bold text-sm px-1.5 truncate">
-                                                    {{ socket.currentConstraints()?.canViewSigners === false ? '••••••••' : (getLabel(signer.fingerprint) || 'Unlabeled Device') }}
-                                                </div>
-                                            }
-                                        </div>
-                                    </div>
-
-                                    <!-- Status & Nudge Action -->
-                                    <div class="flex items-center gap-2 z-10 shrink-0 mt-2">
-                                        @if (signer.signed) {
-                                            <div class="text-xs font-medium text-emerald-400">
-                                                Signed
-                                            </div>
-                                        } @else if (showNonceDone) {
-                                            <div class="text-xs font-medium text-emerald-400">
-                                                Nonce Ready
-                                            </div>
-                                        } @else if (socket.isCoordinator()) {
-                                            <button (click)="nudgeSigner(signer.fingerprint)" 
-                                                    class="p-1 text-brand-text-muted hover:text-amber-400 transition cursor-pointer" 
-                                                    title="Copy Nudge Message">
-                                                <svg lucideBell class="w-4 h-4"></svg>
-                                            </button>
-                                        }
-                                    </div>
-                                </div>
-                            </div>
-                        }
-
-                        @if (socket.signers().length === 0) {
-                            <div class="text-center p-4 text-brand-text-muted text-sm">Loading Signers...</div>
+                            @if (!socket.txDetails()) { 
+                                <div class="text-brand-text-muted text-sm text-center">Parsing transaction data...</div> 
+                            } @else if (filteredOutputs().length === 0 && (socket.txDetails()?.outputs?.length || 0) > 0) {
+                                <div class="text-center py-8 text-brand-text-muted text-sm">No outputs match your search.</div>
+                            }
                         }
                     </div>
-                </div>
-
-                @if (blurStates().signers) {
-                    <div class="absolute inset-0 flex items-center justify-center z-10">
-                        <button (click)="togglePrivacyBlur('signers')" class="bg-brand-card-border/90 text-brand-text hover:bg-brand-card-border px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 border border-brand-card-border shadow-xl backdrop-blur-sm -mt-10 transition-colors cursor-pointer">
-                            <svg lucideEyeOff class="w-3.5 h-3.5"></svg>
-                            Hidden for Privacy
-                        </button>
+                </div> 
+                @if (blurStates()['transaction-details']) {
+                    <div class="absolute inset-0 flex items-center justify-center z-10 mt-10">
+                    <button (click)="togglePrivacyBlur('transaction-details')" class="bg-brand-card-border/90 text-brand-text hover:bg-brand-card-border px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 border border-brand-card-border shadow-xl backdrop-blur-sm transition-colors cursor-pointer">
+                        <svg lucideEyeOff class="w-3.5 h-3.5"></svg>
+                        Hidden for Privacy
+                    </button>
                     </div>
                 }
             </div>
+        </div>
 
-            <!-- 3. Bottom Finalization Status -->
-            <div id="card-finalization-status" class="mt-8 pt-6 border-t border-brand-card-border relative z-20">
+        <div class="lg:col-span-1">
+        <app-signers-panel
+            cardId="card-signers-list"
+            title="Signers"
+            [statusCountText]="socket.signerCount() + ' Signed'"
+            [signers]="psbtSignerItems()"
+            emptyText="Loading Signers..."
+            [isCoordinator]="socket.isCoordinator()"
+            [isBlurred]="blurStates().signers"
+            [canViewSigners]="socket.currentConstraints()?.canViewSigners !== false"
+            (togglePrivacy)="togglePrivacyBlur('signers')"
+            (editLabel)="openLabelModal($event.fingerprint, $event.label)"
+            (nudge)="nudgeSigner($event.fingerprint, $event.label)">
+
+            <!-- MuSig2 2-Step Progress Indicator -->
+            <ng-container panel-header-extra>
+                @if (socket.roomState()?.protocol === 'musig2') {
+                    @let phase = socket.ceremonyPhase();
+                    @let isRound1 = phase === 'GATHERING_NONCES' || phase === 'AGGREGATING_NONCES';
+                    @let isAggregating = phase === 'AGGREGATING_NONCES';
+
+                    <div class="mb-4 px-1">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-accent flex items-center gap-1.5">
+                                @if (isAggregating) {
+                                    <svg lucideLoader2 class="w-3.5 h-3.5 animate-spin"></svg>
+                                    <span>Step 1 Complete · Aggregating Nonces...</span>
+                                } @else if (isRound1) {
+                                    <span>Step 1 of 2 · Collect Nonces</span>
+                                } @else {
+                                    <span>Step 2 of 2 · Collect Signatures</span>
+                                }
+                            </span>
+                            <span class="text-[10px] font-mono text-brand-text-muted">
+                                {{ isRound1 ? (socket.nonceCount() + '/' + socket.signerThreshold()) : (socket.signerCount() + '/' + socket.signerThreshold()) }}
+                            </span>
+                        </div>
+
+                        <div class="flex items-center">
+                            <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 border-brand-accent transition-all duration-500"
+                                 [class.bg-brand-accent/20]="phase === 'GATHERING_NONCES'"
+                                 [class.bg-brand-accent]="phase !== 'GATHERING_NONCES'">
+                                @if (phase === 'GATHERING_NONCES') {
+                                    <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
+                                } @else {
+                                    <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
+                                }
+                            </div>
+
+                            <div class="w-10 h-0.5 bg-brand-card-border overflow-hidden relative">
+                                <div class="h-full bg-brand-accent transition-all duration-1000 ease-in-out"
+                                     [class.w-0]="phase === 'GATHERING_NONCES'"
+                                     [class.w-full]="phase !== 'GATHERING_NONCES'"
+                                     [class.animate-pulse]="isAggregating"></div>
+                            </div>
+
+                            <div class="w-4 h-4 rounded-full flex items-center justify-center border-2 transition-all duration-500"
+                                 [class.border-brand-card-border]="isRound1"
+                                 [class.bg-brand-bg]="isRound1"
+                                 [class.border-brand-accent]="!isRound1"
+                                 [class.bg-brand-accent/20]="!isRound1 && !finalHex()"
+                                 [class.bg-brand-accent]="!isRound1 && finalHex()">
+                                @if (!isRound1 && !finalHex()) {
+                                    <div class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></div>
+                                } @else if (finalHex()) {
+                                    <svg lucideCheck class="w-2.5 h-2.5 text-brand-bg stroke-[3]"></svg>
+                                }
+                            </div>
+                        </div>
+
+                        @if (!isRound1 && !finalHex()) {
+                            <div class="mt-3 p-2.5 rounded-lg bg-brand-accent/10 border border-brand-accent/30 flex items-center gap-2 text-xs text-brand-accent font-medium animate-in fade-in slide-in-from-top-2 duration-300">
+                                <svg lucideCheckCircle class="w-4 h-4 shrink-0"></svg>
+                                <span>All nonces aggregated! Proceed to Step 2: Export & sign.</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </ng-container>
+
+            <!-- Bottom Finalization Status -->
+            <ng-container panel-footer>
                 @if (finalHex()) {
                     <div class="bg-brand-accent/10 border border-brand-accent/30 rounded-xl p-4 animate-fade-in-up">
                         <div class="flex items-center gap-3 mb-4">
@@ -2630,7 +2657,7 @@
                                 </p>
                             </div>
                         </div>
-                        
+
                         @if (socket.isCoordinator()) {
                             <div class="grid gap-3" [class.grid-cols-2]="!isEmbedded" [class.grid-cols-1]="isEmbedded">
                                 <button id="btn-copy-final-hex" (click)="copyHex()" class="py-2 px-3 bg-brand-card-border/50 hover:bg-brand-card-border text-brand-text text-xs font-bold rounded-lg border border-brand-card-border transition flex items-center justify-center gap-2 cursor-pointer">
@@ -2641,7 +2668,7 @@
                                     }
                                     {{ copied() ? 'Copied' : 'Copy Hex' }}
                                 </button>
-                                
+
                                 @if (!isEmbedded) {
                                     <button id="btn-broadcast-transaction" (click)="broadcastAndCopy()" class="py-2 px-3 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg text-xs font-bold rounded-lg transition flex items-center justify-center gap-2 text-center decoration-0 cursor-pointer">
                                         Broadcast <svg lucideExternalLink class="w-3 h-3"></svg>
@@ -2650,10 +2677,10 @@
                             </div>
                         }
                     </div>
-                } @else if (socket.isReadyToBroadcast()) {  
+                } @else if (socket.isReadyToBroadcast()) {
                     @if (socket.isCoordinator()) {
                         <button id="btn-finalize-transaction" (click)="finalize()" class="w-full py-3.5 bg-brand-accent hover:bg-brand-accent-hover text-brand-bg font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-brand-accent/20 cursor-pointer">
-                            <svg lucideShield class="w-4 h-4"></svg> 
+                            <svg lucideShield class="w-4 h-4"></svg>
                             Finalize Transaction ({{ socket.signerCount() }}/{{ socket.signerThreshold() }})
                         </button>
                     } @else {
@@ -2661,7 +2688,7 @@
                     }
                 } @else if (socket.isCoordinator()) {
                     <button disabled class="w-full py-3.5 bg-brand-card-border text-brand-text-muted font-bold rounded-xl border border-brand-card-border cursor-not-allowed flex items-center justify-center gap-2">
-                        <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg> 
+                        <svg lucideLoader2 class="w-4 h-4 animate-spin"></svg>
                         @if (socket.ceremonyPhase() === 'GATHERING_NONCES' || socket.ceremonyPhase() === 'AGGREGATING_NONCES') {
                             <span>Waiting for Nonces ({{ socket.nonceCount() }} / {{ socket.signerThreshold() }})</span>
                         } @else {
@@ -2677,18 +2704,11 @@
                             <p class="text-sm text-brand-text-muted font-medium mb-1">Waiting for Finalization</p>
                             <p class="text-xs text-brand-text-muted mb-4">{{ Math.max(0, socket.signerThreshold() - (socket.signerCount() || 0)) }} more signatures required</p>
                         }
-                        @if (!showClaimInput()) {
-                            <button id="btn-claim-coordinator" (click)="showClaimInput.set(true)" class="text-xs text-brand-text-muted hover:text-brand-accent underline transition cursor-pointer">Have the Admin Key? Claim Coordinator Role</button>
-                        } @else {
-                            <div class="flex gap-2 justify-center mt-2 animate-fade-in-up">
-                                <input type="password" [(ngModel)]="claimPassword" placeholder="Paste Admin Key here..." class="bg-brand-bg border border-brand-card-border rounded px-2 py-1 text-xs text-brand-text focus:border-brand-accent outline-none w-48 font-mono"/>
-                                <button (click)="claimRole()" class="px-3 py-1 bg-brand-accent/20 text-brand-accent text-xs rounded hover:bg-brand-accent/30 transition border border-brand-accent/20 cursor-pointer">Claim</button>
-                            </div>
-                        }
                     </div>
                 }
-            </div>
+            </ng-container>
+        </app-signers-panel>
         </div>
-    </div>
-    </div>
+        </div>
+    }
 </div>

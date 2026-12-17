@@ -43,6 +43,11 @@ export type RoomEventType =
   | 'NONCE_RECEIVED'
   | 'AGGREGATE_PSBT_DECRYPTED'
   | 'NONCE_THRESHOLD_MET'
+  | 'KEY_ORIGIN_DECRYPTED'
+  | 'DESCRIPTOR_PUBLISHED_DECRYPTED'
+  | 'DESCRIPTOR_ATTESTED_DECRYPTED'
+  | 'KEY_ORIGIN_RECEIVED'
+  | 'DESCRIPTOR_ATTESTED'
   | 'ERROR_POLICY_VIOLATION';
 
 /**
@@ -60,6 +65,8 @@ export interface BaseEventContext {
   network: 'mainnet' | 'testnet' | 'signet' | null;
   /** High-precision Unix timestamp recorded at the exact moment the event payload was constructed. */
   timestamp: number;
+  /** The room type. */
+  roomType: 'psbt' | 'descriptor' | null
 }
 
 /**
@@ -78,13 +85,50 @@ export interface RoomEvent {
 export interface RoleConstraints {
   /** Cryptographic nonce to prevent token collision and ensure uniqueness. */
   tokenId?: string;
-  /** If false, the relay blocks signature uploads (`UPLOAD_PARTIAL`) from this session. */
-  canUploadSignature: boolean;
-  /** If false, the client UI strips the ability to export the unencrypted PSBT. */
-  canExportPsbt: boolean;
+  /** If false, the relay blocks uploads (signatures, nonces, key origins, attestations) from this session. */
+  canContribute: boolean;
+  /** If false, the client UI strips the ability to export the unencrypted PSBT or Descriptor. */
+  canExportPayload: boolean;
   /** If false, the client UI strips the ability to download the unencrypted Audit Log or CSVs. */
   canExportAudit: boolean;
   canViewDetails: boolean;
   canViewSigners: boolean;
   canShareSession: boolean;
+}
+
+export type RoomType = 'psbt' | 'descriptor';
+
+export type DescriptorScriptType =
+  | 'sh-sortedmulti'       // Legacy P2SH
+  | 'sh-wsh-sortedmulti'   // Nested SegWit (P2SH-P2WSH)
+  | 'wsh-sortedmulti'      // Native SegWit (P2WSH)
+  | 'tr-sortedmulti_a'     // Taproot Script-Path M-of-N (P2TR)
+  | 'tr-musig';            // Taproot MuSig2 Key-Path N-of-N (P2TR)
+
+export interface DescriptorPolicy {
+  scriptType: DescriptorScriptType | 'custom';
+  threshold: number;
+  totalCosigners: number;
+}
+
+export interface KeyOriginRecord {
+  /** 8-char hex master fingerprint (e.g. "af4b013d") */
+  fingerprint: string;
+  /** Derivation path (e.g. "m/48'/0'/0'/2'") */
+  derivationPath: string;
+  /** Extended public key (xpub / tpub / Zpub / etc.) */
+  xpub: string;
+  /** Optional label or device hint (e.g. "Coldcard Mk4") */
+  label?: string;
+}
+
+export interface DescriptorAttestationRecord {
+  /** 8-char hex master fingerprint of the attesting signer */
+  fingerprint: string;
+  /** BIP-380 checksum of the canonical descriptor verified by this signer */
+  canonicalChecksum: string;
+  /** Client-side verification timestamp */
+  verifiedAt: number;
+  /** Optional note or device confirmation method */
+  note?: string;
 }

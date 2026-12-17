@@ -2,9 +2,10 @@ import { EncryptionEngine } from './crypto/encryption-engine';
 import { RelayClient } from './relay/relay-client';
 import { RoomStateStore, RoomState } from './relay/room-state-store';
 import { RoomFactory, RoomCreationPayload } from './relay/room-factory';
-import { RoleConstraints, RoomEvent, RoomEventType } from './types/client-events';
+import { RoleConstraints, RoomEvent, RoomEventType, KeyOriginRecord, DescriptorAttestationRecord, DescriptorPolicy, DescriptorScriptType } from './types/client-events';
 import { AuditLogOptions, RoomAuditor } from './bitcoin/room-auditor';
 import { PsbtUtils, TxDetails, SignerStatus } from './bitcoin/psbt-utils';
+import { DescriptorUtils } from './bitcoin/descriptor-utils';
 import { Observable, firstValueFrom } from 'rxjs';
 import { jsPDF } from 'jspdf';
 import { LicenseEngine, STATELESS_RESEARCH_PUBKEY } from './licensing/verifier';
@@ -119,6 +120,24 @@ export class SigningRoomClient {
           threshold,
         });
       }
+    });
+
+    this.relay.events.on('KEY_ORIGIN_DECRYPTED').subscribe((e) => {
+      const state = this.getRoomState();
+      this.relay.events.dispatch('KEY_ORIGIN_RECEIVED', {
+        fingerprint: e.payload?.fingerprint,
+        record: e.payload?.record,
+        keyOriginsCount: Object.keys(state?.keyOrigins || {}).length,
+      });
+    });
+
+    this.relay.events.on('DESCRIPTOR_ATTESTED_DECRYPTED').subscribe((e) => {
+      const state = this.getRoomState();
+      this.relay.events.dispatch('DESCRIPTOR_ATTESTED', {
+        fingerprint: e.payload?.fingerprint,
+        attestation: e.payload?.attestation,
+        attestationsCount: Object.keys(state?.attestations || {}).length,
+      });
     });
   }
 
@@ -261,8 +280,8 @@ export class SigningRoomClient {
     const roleToken = crypto.randomUUID().replace(/-/g, '');
     const constraints: RoleConstraints = {
       tokenId: roleToken.substring(0, 8),
-      canUploadSignature: true,
-      canExportPsbt: true,
+      canContribute: true,
+      canExportPayload: true,
       canExportAudit: true,
       canViewDetails: true,
       canViewSigners: true,
@@ -322,8 +341,8 @@ export class SigningRoomClient {
 
     this._roleToken = defaultRoleToken;
     this._constraints = {
-      canUploadSignature: true,
-      canExportPsbt: true,
+      canContribute: true,
+      canExportPayload: true,
       canExportAudit: true,
       canViewDetails: true,
       canViewSigners: true,
@@ -424,15 +443,7 @@ export class SigningRoomClient {
           const constraints: RoleConstraints = JSON.parse(decryptedRole);
           this._constraints = constraints;
 
-          const allowed = [];
-          if (constraints.canUploadSignature) allowed.push('Sign');
-          if (constraints.canExportPsbt) allowed.push('PSBT');
-          if (constraints.canExportAudit) allowed.push('Audit');
-          if (constraints.canViewDetails) allowed.push('TxDetails');
-          if (constraints.canViewSigners) allowed.push('Signers');
-          if (constraints.canShareSession) allowed.push('Share');
-
-          detailText = `Allowed: ${allowed.length > 0 ? allowed.join(', ') : 'None (Blind Read-Only)'}`;
+          detailText = this.formatAllowedCapabilities(constraints);
         } 
       } catch (e) {
         console.error('[SDK] Failed to authenticate role token during join', e);
@@ -444,6 +455,116 @@ export class SigningRoomClient {
 
     const logAction = isReconnecting ? 'Session Reconnected' : 'User Joined';
     await this.logParticipantAction(logAction, detailText);
+  }
+
+  public async createDescriptorRoom(
+    network: 'bitcoin' | 'testnet' | 'signet',
+    roomName = 'Untitled Wallet Setup',
+    initialDescriptor?: string,
+    descriptorPolicy?: DescriptorPolicy,
+  ) {
+    await this.ensureLicense();
+
+    const payload = await RoomFactory.prepareDescriptorCreationPayload(
+      this.engine,
+      network,
+      roomName,
+      this.protocolVersion,
+      initialDescriptor,
+      descriptorPolicy,
+    );
+
+    this._encryptionKey = payload.localData.encryptionKey;
+    const httpBody: any = { ...payload.httpPayload };
+
+    const tokenToSend = this.licenseToken || this._license?.rawToken;
+    if (tokenToSend && tokenToSend.startsWith('srl_')) {
+      httpBody.licenseToken = tokenToSend;
+    }
+
+    const roleToken = crypto.randomUUID().replace(/-/g, '');
+    const constraints: RoleConstraints = {
+      tokenId: roleToken.substring(0, 8),
+      canContribute: true,
+      canExportPayload: true,
+      canExportAudit: true,
+      canViewDetails: true,
+      canViewSigners: true,
+      canShareSession: true,
+    };
+
+    const policyBlob = await this.engine.encrypt(JSON.stringify(constraints), this._encryptionKey);
+    const tokenHash = await this.engine.sha256(roleToken);
+
+    httpBody.roleTokens = {
+      [tokenHash]: { canUpload: true, policyBlob },
+    };
+
+    const res = await fetch(`${this.apiUrl}/api/room`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(httpBody),
+    });
+
+    if (!res.ok) throw new Error(`Failed to create descriptor room: ${await res.text()}`);
+
+    return { payload, defaultRoleToken: roleToken };
+  }
+
+  public async createDescriptorRoomAndJoin(
+    network: 'bitcoin' | 'testnet' | 'signet',
+    roomName = 'Untitled Wallet Setup',
+    initialDescriptor?: string,
+    descriptorPolicy?: DescriptorPolicy,
+  ) {
+    await this.ensureLicense();
+    const { payload, defaultRoleToken } = await this.createDescriptorRoom(
+      network,
+      roomName,
+      initialDescriptor,
+      descriptorPolicy,
+    );
+
+    const connectionEvent = firstValueFrom(this.relay.events.on('ROOM_CONNECTED'));
+    const sessionEvent = firstValueFrom(this.relay.events.on('SESSION_CONNECTED'));
+    const stateSyncEvent = firstValueFrom(this.relay.events.on('STATE_SYNC_DECRYPTED'));
+
+    const wsUrl = this.apiUrl.replace(/^http/, 'ws');
+    this.store.init(payload.localData.roomId, this.protocolVersion);
+    await this.relay.joinRoom(
+      wsUrl,
+      payload.localData.roomId,
+      payload.localData.encryptionKey,
+      this.protocolVersion,
+    );
+
+    await connectionEvent;
+    await sessionEvent;
+    await stateSyncEvent;
+
+    this._roleToken = defaultRoleToken;
+    this._constraints = {
+      canContribute: true,
+      canExportPayload: true,
+      canExportAudit: true,
+      canViewDetails: true,
+      canViewSigners: true,
+      canShareSession: true,
+    };
+
+    await this.logParticipantAction('User Joined', 'Coordinator initialized Descriptor Room');
+
+    const roleEvent = firstValueFrom(this.relay.events.on('ROLE_UPDATE'));
+    this.relay.claimCoordinator(payload.httpPayload.adminToken);
+    await roleEvent;
+
+    return {
+      roomId: payload.localData.roomId,
+      encryptionKey: payload.localData.encryptionKey,
+      adminSecret: payload.localData.adminSecret,
+      encryptedAdminToken: payload.httpPayload.adminToken,
+      defaultRoleToken,
+    };
   }
 
    /**
@@ -616,10 +737,15 @@ export class SigningRoomClient {
 
   public getSettlementCsvData(): string {
     const state = this.getRoomState();
+    if (!state) return '';
+
+    if (state.roomType === 'descriptor') {
+      return RoomAuditor.getDescriptorCsvData(state);
+    }
+
     const tx = this.getTxDetails(state);
     const signers = this.getSignersStatus(state);
-
-    if (!state || !tx) return '';
+    if (!tx) return '';
 
     return RoomAuditor.getSettlementCsvData(state, tx, signers);
   }
@@ -714,6 +840,70 @@ export class SigningRoomClient {
   public getFinalTransactionHex(): string | null {
     const state = this.store.getState();
     return state?.finalTxHex || null;
+  }
+
+  public async uploadKeyOrigin(record: KeyOriginRecord) {
+    const confirmation = this.waitForEvent('KEY_ORIGIN_DECRYPTED');
+    await this.relay.uploadKeyOrigin(record, this.userContext);
+    await confirmation;
+  }
+
+  public async publishDescriptor(descriptor: string, canonicalDescriptor?: string | null) {
+    const resolvedCanonical =
+      canonicalDescriptor ?? DescriptorUtils.addChecksum(descriptor);
+    const confirmation = this.waitForEvent('DESCRIPTOR_PUBLISHED_DECRYPTED');
+    await this.relay.publishDescriptor(descriptor, resolvedCanonical, this.userContext);
+    await confirmation;
+  }
+
+  public async attestDescriptor(fingerprint: string, canonicalChecksum?: string, note?: string) {
+    const state = this.getRoomState();
+    const targetDescriptor = state?.canonicalDescriptor || state?.descriptor;
+    if (!targetDescriptor) {
+      throw new Error('Cannot attest: No descriptor has been published in this room.');
+    }
+
+    const checksum = canonicalChecksum || DescriptorUtils.getChecksum(targetDescriptor);
+    const attestation: DescriptorAttestationRecord = {
+      fingerprint: fingerprint.toLowerCase(),
+      canonicalChecksum: checksum,
+      verifiedAt: Date.now(),
+      note,
+    };
+
+    const confirmation = this.waitForEvent('DESCRIPTOR_ATTESTED_DECRYPTED');
+    await this.relay.attestDescriptor(attestation, this.userContext);
+    await confirmation;
+  }
+
+  public getDescriptorProgress(): {
+    keyOriginsCount: number;
+    attestationsCount: number;
+    hasDescriptor: boolean;
+    allAttested: boolean;
+  } {
+    const state = this.getRoomState();
+    const targetDescriptor = state?.canonicalDescriptor || state?.descriptor || null;
+    const hasDescriptor = Boolean(targetDescriptor);
+
+    const fpSet = new Set<string>(Object.keys(state?.keyOrigins || {}));
+    if (targetDescriptor) {
+      for (const extracted of DescriptorUtils.extractKeyOrigins(targetDescriptor)) {
+        fpSet.add(extracted.fingerprint);
+      }
+    }
+
+    const keyFps = Array.from(fpSet);
+    const attFps = Object.keys(state?.attestations || {});
+    const allAttested =
+      hasDescriptor && keyFps.length > 0 && keyFps.every((fp) => attFps.includes(fp));
+
+    return {
+      keyOriginsCount: keyFps.length,
+      attestationsCount: attFps.length,
+      hasDescriptor,
+      allAttested,
+    };
   }
 
   /**
@@ -930,8 +1120,8 @@ export class SigningRoomClient {
    * @returns The raw encrypted base64 token to be appended to the URL fragment.
    */
   public async generateAndRegisterRole(flags: {
-    canUploadSignature: boolean;
-    canExportPsbt: boolean;
+    canContribute: boolean;
+    canExportPayload: boolean;
     canExportAudit: boolean;
     canViewDetails: boolean;
     canViewSigners: boolean;
@@ -942,7 +1132,7 @@ export class SigningRoomClient {
     const roleToken = crypto.randomUUID().replace(/-/g, '');
     const tokenId = roleToken.substring(0, 8);
     const payload: RoleConstraints = { tokenId, ...flags };
-    
+
     const policyBlob = await this.engine.encrypt(JSON.stringify(payload), this._encryptionKey);
     const tokenHash = await this.engine.sha256(roleToken);
 
@@ -963,26 +1153,15 @@ export class SigningRoomClient {
       };
     });
 
-    this.relay.send('REGISTER_ROLE', { 
-      tokenHash, 
-      canUpload: flags.canUploadSignature,
-      policyBlob 
+    this.relay.send('REGISTER_ROLE', {
+      tokenHash,
+      canUpload: flags.canContribute,
+      policyBlob,
     });
 
     await confirmation;
 
-    const allowed = [];
-    if (flags.canUploadSignature) allowed.push('Sign');
-    if (flags.canExportPsbt) allowed.push('PSBT');
-    if (flags.canExportAudit) allowed.push('Audit');
-    if (flags.canViewDetails) allowed.push('TxDetails');
-    if (flags.canViewSigners) allowed.push('Signers');
-    if (flags.canShareSession) allowed.push('Share');
-
-    const detailText =
-      allowed.length > 0 ? `Allowed: ${allowed.join(', ')}` : 'Allowed: None (Blind Read-Only)';
-
-    await this.logParticipantAction('Role Link Generated', detailText);
+    await this.logParticipantAction('Role Link Generated', this.formatAllowedCapabilities(payload));
 
     return roleToken;
   }
@@ -1066,6 +1245,140 @@ export class SigningRoomClient {
     if (code === 4001) return 'ROOM_FULL';
     if (code === 1006) return 'AUTH_FAILED';
     return 'UNKNOWN';
+  }
+
+  /**
+   * Parses a BIP-380 key-origin expression (`[fp/path]xpub`) into a KeyOriginRecord.
+   */
+  public parseKeyOrigin(input: string): KeyOriginRecord | null {
+    return DescriptorUtils.parseKeyOrigin(input);
+  }
+
+  /**
+   * Parses a key-origin expression or JSON keystore export, normalizing SLIP-132 keys.
+   */
+  public parseKeyExport(
+    rawInput: string,
+    scriptType?: DescriptorScriptType | 'custom',
+  ): Promise<KeyOriginRecord | null> {
+    const targetType = scriptType ?? this.getRoomState()?.descriptorPolicy?.scriptType;
+    return DescriptorUtils.parseKeyExport(rawInput, targetType);
+  }
+
+  /**
+   * Builds a canonical, checksummed multisig descriptor.
+   * Defaults to the room's collected key origins and configured policy if omitted.
+   */
+  public buildCanonicalDescriptor(
+    threshold?: number,
+    scriptType?: DescriptorScriptType,
+    records?: KeyOriginRecord[],
+  ): { descriptor: string; canonicalDescriptor: string; checksum: string } {
+    const state = this.getRoomState();
+    const policy = state?.descriptorPolicy;
+    const targetRecords = records ?? Object.values(state?.keyOrigins || {});
+    const targetScript: DescriptorScriptType =
+      scriptType ??
+      (policy?.scriptType && policy.scriptType !== 'custom'
+        ? policy.scriptType
+        : 'wsh-sortedmulti');
+    const targetThreshold =
+      threshold ?? (targetScript === 'tr-musig' ? targetRecords.length : policy?.threshold || 2);
+
+    return DescriptorUtils.buildCanonicalDescriptor(targetThreshold, targetRecords, targetScript);
+  }
+
+  /**
+   * Validates the BIP-380 checksum of a descriptor (defaults to the room's active descriptor).
+   */
+  public verifyDescriptorChecksum(descriptor?: string): boolean {
+    const target =
+      descriptor ?? this.getRoomState()?.canonicalDescriptor ?? this.getRoomState()?.descriptor;
+    if (!target) return false;
+    return DescriptorUtils.verifyChecksum(target);
+  }
+
+  /**
+   * Verifies that a signer's key origin is present in the descriptor with a valid checksum.
+   * Defaults to the room's active canonical descriptor if omitted.
+   */
+  public verifyKeyInDescriptor(record: KeyOriginRecord, descriptor?: string): boolean {
+    const target =
+      descriptor ?? this.getRoomState()?.canonicalDescriptor ?? this.getRoomState()?.descriptor;
+    if (!target) return false;
+    return DescriptorUtils.verifyKeyInDescriptor(target, record);
+  }
+
+  /**
+   * Derives the `/0/0` first receive address for the active descriptor room,
+   * or returns `null` if the descriptor is unpublished, custom, or invalid.
+   */
+  public getFirstReceiveAddress(): string | null {
+    const state = this.store.getState();
+    if (!state) return null;
+
+    const desc = state.canonicalDescriptor || state.descriptor;
+    const policy = state.descriptorPolicy;
+    const keys = Object.values(state.keyOrigins || {});
+
+    if (!desc || !policy || policy.scriptType === 'custom' || keys.length === 0) {
+      return null;
+    }
+
+    return DescriptorUtils.deriveFirstReceiveAddress(
+      policy,
+      keys,
+      state.network || 'bitcoin',
+    );
+  }
+
+  /**
+   * Builds a BIP-129 BSMS 1.0 plain-text backup for the active descriptor room.
+   */
+  public getBsmsExport(): string | null {
+    const state = this.store.getState();
+    if (!state) return null;
+    
+    const desc = state.canonicalDescriptor || state.descriptor;
+    const firstAddr = this.getFirstReceiveAddress();
+    if (!desc || !firstAddr) return null;
+    return DescriptorUtils.toBsmsExport(desc, firstAddr);
+  }
+
+  public static validateDescriptor(input: string) {
+    return DescriptorUtils.validateDescriptor(input);
+  }
+
+  public static extractKeyOrigins(descriptor: string): KeyOriginRecord[] {
+    return DescriptorUtils.extractKeyOrigins(descriptor);
+  }
+
+  public static addDescriptorChecksum(descriptor: string): string {
+    return DescriptorUtils.addChecksum(descriptor);
+  }
+
+  public static formatKeyExpression(record: KeyOriginRecord, multipath = true): string {
+    return DescriptorUtils.formatKeyExpression(record, multipath);
+  }
+
+  public getDescriptorChecksum(descriptor?: string): string | null {
+    const target =
+      descriptor ?? this.getRoomState()?.canonicalDescriptor ?? this.getRoomState()?.descriptor;
+    if (!target) return null;
+    try {
+      return DescriptorUtils.getChecksum(target);
+    } catch {
+      return null;
+    }
+  }
+
+  public getExternalDescriptorExport(
+    walletName?: string,
+  ): { externalDescriptor: string; namedJson: string } | null {
+    const state = this.getRoomState();
+    const desc = state?.canonicalDescriptor || state?.descriptor;
+    if (!desc) return null;
+    return DescriptorUtils.toExternalDescriptorExport(desc, walletName || state?.roomName || 'SigningRoom');
   }
 
   /**
@@ -1256,5 +1569,19 @@ export class SigningRoomClient {
    */
   public static detectProtocol(psbtBase64: string): 'standard' | 'musig2' {
     return PsbtUtils.detectProtocol(psbtBase64);
+  }
+
+  private formatAllowedCapabilities(flags: RoleConstraints): string {
+    const isDescriptor = this.getRoomState()?.roomType === 'descriptor';
+    const allowed: string[] = [];
+
+    if (flags.canContribute) allowed.push(isDescriptor ? 'Contribute' : 'Sign');
+    if (flags.canExportPayload) allowed.push(isDescriptor ? 'Descriptor' : 'PSBT');
+    if (flags.canExportAudit) allowed.push('Audit');
+    if (flags.canViewDetails) allowed.push(isDescriptor ? 'Details' : 'TxDetails');
+    if (flags.canViewSigners) allowed.push('Signers');
+    if (flags.canShareSession) allowed.push('Share');
+
+    return `Allowed: ${allowed.length > 0 ? allowed.join(', ') : 'None (Blind Read-Only)'}`;
   }
 }

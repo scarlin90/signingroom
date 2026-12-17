@@ -6,7 +6,7 @@
 [![Research](https://img.shields.io/badge/Research-Ulster_University-blueviolet.svg)](https://www.ulster.ac.uk/)
 
 > **Ephemeral. Zero-Knowledge. Real-Time.**  
-> An ephemeral coordination layer for Bitcoin multisig transactions.
+> An ephemeral coordination layer for Bitcoin multisig wallet setup and signing ceremonies.
 
 ![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL_3.0-emerald.svg)
 ![Bitcoin](https://img.shields.io/badge/Bitcoin-21M-orange.svg)
@@ -102,10 +102,12 @@ This software is the reference implementation of **"The Stateless Pattern"** —
 
 ## ⚡ Features
 
+- **Descriptor Rooms (BIP-380 / BIP-129)** — Privately collect hardware `xpub`s, assemble canonical multisig descriptors (Legacy, SegWit, Taproot, MuSig2, or custom Miniscript), cross-check `/0/0` addresses, and export BSMS 1.0 backups.
+- **MuSig2 Taproot (BIP-327 / BIP-373)** — Native 2-round public nonce (`0x1b`) and partial signature (`0x1c`) coordination for Taproot keypath spending.
 - **Multi-Network Support** — Mainnet, Testnet, and Signet.
 - **PWA** — Installable on iOS/Android directly from the browser (censorship-resistant, no App Store required).
 - **Real-Time Sync** — WebSockets for instant state propagation between signers.
-- **Hardware Agnostic** — Sparrow, Electrum, Ledger, Trezor, and any BIP-174 compatible wallet.
+- **Hardware Agnostic** — Sparrow, Electrum, Coldcard, Ledger, Trezor, and any BIP-174 or air-gapped QR (**UR** / **BBQr**) compatible wallet.
 - **Ephemeral Rooms** — All rooms and data self-destruct after 24 hours.
 - **Audit Logs** — Client-side, tamper-evident PDF audit trail of the signing ceremony, including persistent witness tracking for disconnected signers.
 
@@ -168,7 +170,7 @@ lnurl1dp68gurn8ghj7ampd3kx2ar0veekzar0wd5xjtnrdakj7tnhv4kxctttdehhwm30d3h82unvwq
 ### Option A: Docker Compose (Recommended)
 
 ```bash
-git clone https://github.com/scarlin90/signingroom.git
+git clone [https://github.com/scarlin90/signingroom.git](https://github.com/scarlin90/signingroom.git)
 cd signingroom
 docker compose up --build
 ```
@@ -181,7 +183,7 @@ Stop with `Ctrl+C` then `docker compose down`.
 ### Option B: Native Local Setup
 
 ```bash
-git clone https://github.com/scarlin90/signingroom.git
+git clone [https://github.com/scarlin90/signingroom.git](https://github.com/scarlin90/signingroom.git)
 cd signingroom
 npm install
 
@@ -215,7 +217,7 @@ Packages:
 - [Client](https://github.com/scarlin90/signingroom/pkgs/container/signingroom%2Fclient)
 
 ```bash
-curl -O https://raw.githubusercontent.com/scarlin90/signingroom/main/docker-compose.ghcr.yml
+curl -O [https://raw.githubusercontent.com/scarlin90/signingroom/main/docker-compose.ghcr.yml](https://raw.githubusercontent.com/scarlin90/signingroom/main/docker-compose.ghcr.yml)
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
@@ -223,7 +225,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 ### Option 2: Build from Source
 
 ```bash
-git clone https://github.com/scarlin90/signingroom.git
+git clone [https://github.com/scarlin90/signingroom.git](https://github.com/scarlin90/signingroom.git)
 cd signingroom
 docker compose up -d --build
 ```
@@ -236,7 +238,6 @@ docker compose up -d --build
 | `API_PUBLIC_URL` | Public Worker API endpoint               | `http://localhost:8787` |
 | `ENVIRONMENT`    | `development` / `staging` / `production` | `development`           |
 
-
 ### Option 3: Tor Onion Service (Self-Hosted Privacy Stack)
 
 For high-risk or censorship-sensitive environments, `docker-compose.tor.yml` runs Signing Room as a Tor v3 Onion Service. The Tor daemon runs in an isolated container with zero exposed host ports, while the client and worker communicate exclusively over internal Docker networks.
@@ -248,12 +249,12 @@ docker compose -f docker-compose.tor.yml up -d --build
 docker logs -f signingroom-tor
 ```
 
-Once Tor finishes bootstrapping, signingroom-tor prints your .onion address:
+Once Tor finishes bootstrapping, `signingroom-tor` prints your `.onion` address:
 
 ```text
 signingroom-tor         | ============================================================
 signingroom-tor         | Signing Room Onion Service Ready:
-signingroom-tor         | http://lcsyuwdy3gusjw7ibpb6ivyaiphsw2347opkwkdwpcu3ymojdhfs74yd.onion
+signingroom-tor         | [http://lcsyuwdy3gusjw7ibpb6ivyaiphsw2347opkwkdwpcu3ymojdhfs74yd.onion](http://lcsyuwdy3gusjw7ibpb6ivyaiphsw2347opkwkdwpcu3ymojdhfs74yd.onion)
 signingroom-tor         | ============================================================
 ```
 
@@ -262,14 +263,6 @@ signingroom-tor         | ======================================================
 **Persistent vs. Ephemeral Address:** The `tor-hidden-service` volume keeps the `.onion` address stable across restarts. Comment it out in `docker-compose.tor.yml` to generate a fresh burner `.onion` address on every boot.
 
 **In-Memory State:** The bundled local worker uses in-memory Durable Object storage (`inMemory`), so room state persists for the running container lifecycle unless the room is closed or expires.
-
-Environment Variables (Worker)
-
-| Variable | Description | Local Default |
-| --- | --- | --- |
-| `ALLOWED_ORIGIN` | Frontend origin allowed by CORS | `http://localhost:4200` |
-| `API_PUBLIC_URL` | Public Worker API endpoint | `http://localhost:8787` |
-| `ENVIRONMENT` | `development` / `staging` / `production` | `development` |
 
 ### Option 4: Managed Edge (Cloudflare)
 
@@ -294,8 +287,8 @@ Example verification (after installing `cosign`):
 
 ```bash
 cosign verify \
-  --certificate-identity-regexp="https://github.com/scarlin90/signingroom" \
-  --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp="[https://github.com/scarlin90/signingroom](https://github.com/scarlin90/signingroom)" \
+  --certificate-oidc-issuer=[https://token.actions.githubusercontent.com](https://token.actions.githubusercontent.com) \
   ghcr.io/scarlin90/signingroom/worker:latest
 ```
 
