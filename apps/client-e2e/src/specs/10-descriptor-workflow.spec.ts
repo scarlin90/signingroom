@@ -247,7 +247,10 @@ test.describe('Descriptor Script Types & Quorum Matrix', () => {
       );
 
       for (const fp of scenario.fingerprints) {
-        await descPage.getAttestButton(fp).click();
+        const attestBtn = descPage.getAttestButton(fp);
+        await expect(attestBtn).toBeEnabled({ timeout: 10000 });
+        await attestBtn.click();
+        await descPage.expectCosignerStatus(fp, 'Attested');
       }
 
       await expect(page.getByText('Descriptor Verified')).toBeVisible({ timeout: 10000 });
