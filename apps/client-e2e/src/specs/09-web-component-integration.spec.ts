@@ -8,6 +8,9 @@ import { getFixturePath, getFixtureContent } from '../support/room-helper';
  * and support external guest entry flows.
  */
 test.describe('Web Component / Embedded Integration', () => {
+
+  const EMBED_VIEWPORT = { width: 1280, height: 1080 };
+  test.use({ viewport: EMBED_VIEWPORT });
   /**
    * Helper function to inject event listeners into the test page.
    * This allows the test runner to capture PostMessage events emitted by the widget.
@@ -25,12 +28,21 @@ test.describe('Web Component / Embedded Integration', () => {
     return messages;
   }
 
+  async function clickStartRoom(frame: ReturnType<import('@playwright/test').Page['frameLocator']>) {
+    const startButton = frame.locator('#btn-launch-room');
+    await expect(startButton).toBeEnabled({ timeout: 10000 });
+    await startButton.evaluate((btn: HTMLElement) => {
+      btn.scrollIntoView({ block: 'center', inline: 'nearest' });
+      btn.click();
+    });
+  }
+
   test('Widget should mount via programmatic injection and allow external guest entry', async ({
     browser,
   }) => {
     // --- Setup: Multi-context browser environment ---
-    const hostCtx = await browser.newContext();
-    const guestCtx = await browser.newContext();
+    const hostCtx = await browser.newContext({ viewport: EMBED_VIEWPORT });
+    const guestCtx = await browser.newContext({ viewport: EMBED_VIEWPORT });
     await hostCtx.grantPermissions(['clipboard-read', 'clipboard-write']);
 
     const hostPage = await hostCtx.newPage();
@@ -42,7 +54,7 @@ test.describe('Web Component / Embedded Integration', () => {
 
     // --- Interaction: Room Initialization inside Iframe ---
     const hostFrame = hostPage.frameLocator('iframe');
-    await hostFrame.getByRole('button', { name: /Start a Signing Room®/i }).click({ force: true });
+    await clickStartRoom(hostFrame);
 
     // --- Verification: Host State ---
     await expect(hostFrame.locator('span[title="Room Active"]')).toBeVisible();
@@ -118,7 +130,7 @@ test.describe('Web Component / Embedded Integration', () => {
     await page.getByRole('button', { name: /Inject PSBT/i }).click();
 
     const frame = page.frameLocator('iframe');
-    await frame.getByRole('button', { name: /Start a Signing Room®/i }).click({ force: true });
+    await clickStartRoom(frame);
 
     // --- Verification: Event Propagation ---
     await expect(frame.locator('span[title="Room Active"]')).toBeVisible();
@@ -169,7 +181,7 @@ test.describe('Web Component / Embedded Integration', () => {
     await page.getByRole('button', { name: /Inject PSBT/i }).click();
 
     const frame = page.frameLocator('iframe');
-    await frame.getByRole('button', { name: /Start a Signing Room®/i }).click({ force: true });
+    await clickStartRoom(frame);
 
     // --- Verification: Environment Readiness ---
     await expect(frame.locator('span[title="Room Active"]')).toBeVisible();
@@ -254,8 +266,8 @@ test.describe('Web Component / Embedded Integration', () => {
     browser,
   }) => {
     // --- Setup: Multi-context browser environment ---
-    const hostCtx = await browser.newContext();
-    const guestCtx = await browser.newContext();
+    const hostCtx = await browser.newContext({ viewport: EMBED_VIEWPORT });
+    const guestCtx = await browser.newContext({ viewport: EMBED_VIEWPORT });
     await hostCtx.grantPermissions(['clipboard-read', 'clipboard-write']);
 
     const hostPage = await hostCtx.newPage();
@@ -266,7 +278,7 @@ test.describe('Web Component / Embedded Integration', () => {
     await hostPage.getByRole('button', { name: /Inject PSBT/i }).click();
 
     const hostFrame = hostPage.frameLocator('iframe');
-    await hostFrame.getByRole('button', { name: /Start a Signing Room®/i }).click({ force: true });
+    await clickStartRoom(hostFrame);
 
     // --- Verification: Host Ready State ---
     await expect(hostFrame.getByText('Connection Interrupted')).toBeHidden();
@@ -350,7 +362,7 @@ test.describe('Web Component / Embedded Integration', () => {
     // Inject and Start
     await page.getByRole('button', { name: /Inject PSBT/i }).click();
     const frame = page.frameLocator('iframe');
-    await frame.getByRole('button', { name: /Start a Signing Room®/i }).click({ force: true });
+    await clickStartRoom(frame);
     await expect(frame.locator('span[title="Room Active"]')).toBeVisible();
 
     // Verify `roomCreated` Event via polling
@@ -412,8 +424,8 @@ test.describe('Web Component / Embedded Integration', () => {
   test('Should detect brute force attempts and emit securityAlert (access_denied) to the host', async ({
     browser,
   }) => {
-    const hostCtx = await browser.newContext();
-    const guestCtx = await browser.newContext();
+    const hostCtx = await browser.newContext({ viewport: EMBED_VIEWPORT });
+    const guestCtx = await browser.newContext({ viewport: EMBED_VIEWPORT });
     await hostCtx.grantPermissions(['clipboard-read', 'clipboard-write']);
 
     const hostPage = await hostCtx.newPage();
@@ -423,7 +435,7 @@ test.describe('Web Component / Embedded Integration', () => {
     await hostPage.goto('/webcomponent-demo.html');
     await hostPage.getByRole('button', { name: /Inject PSBT/i }).click();
     const hostFrame = hostPage.frameLocator('iframe');
-    await hostFrame.getByRole('button', { name: /Start a Signing Room®/i }).click({ force: true });
+    await clickStartRoom(hostFrame);
     await expect(hostFrame.locator('span[title="Room Active"]')).toBeVisible();
 
     // Reveal Privacy & Extract Room ID
@@ -480,8 +492,8 @@ test.describe('Web Component / Embedded Integration', () => {
   test('Should emit participantPresence, signatureReceived, and addressLabelled events', async ({
     browser,
   }) => {
-    const hostCtx = await browser.newContext();
-    const guestCtx = await browser.newContext();
+    const hostCtx = await browser.newContext({ viewport: EMBED_VIEWPORT });
+    const guestCtx = await browser.newContext({ viewport: EMBED_VIEWPORT });
     await hostCtx.grantPermissions(['clipboard-read', 'clipboard-write']);
 
     const hostPage = await hostCtx.newPage();
@@ -493,7 +505,7 @@ test.describe('Web Component / Embedded Integration', () => {
     await hostPage.getByRole('button', { name: /Inject PSBT/i }).click();
 
     const hostFrame = hostPage.frameLocator('iframe');
-    await hostFrame.getByRole('button', { name: /Start a Signing Room®/i }).click({ force: true });
+    await clickStartRoom(hostFrame);
     await expect(hostFrame.locator('span[title="Room Active"]')).toBeVisible();
 
     // Extract Credentials
@@ -608,7 +620,7 @@ test.describe('Web Component / Embedded Integration', () => {
     // Inject and Start
     await page.getByRole('button', { name: /Inject PSBT/i }).click();
     const frame = page.frameLocator('iframe');
-    await frame.getByRole('button', { name: /Start a Signing Room®/i }).click({ force: true });
+    await clickStartRoom(frame);
     await expect(frame.locator('span[title="Room Active"]')).toBeVisible();
 
     // Unblur Privacy to access all UI elements

@@ -247,8 +247,8 @@
 
 <!-- Modal Dialog -->
 @if (showCreateModal()) {
-  <div id="modal-configure-room" class="fixed inset-0 z-[100] flex items-center justify-center bg-brand-bg/90 backdrop-blur-xl animate-fade-in">
-    <div class="bg-brand-card border border-brand-card-border p-8 rounded-2xl shadow-2xl max-w-lg w-full relative">
+  <div id="modal-configure-room" class="fixed inset-0 z-[100] flex items-start sm:items-center justify-center bg-brand-bg/90 backdrop-blur-xl animate-fade-in overflow-y-auto p-4">
+  <div class="bg-brand-card border border-brand-card-border p-8 rounded-2xl shadow-2xl max-w-lg w-full relative my-auto">
       @if (!isEmbedded) {
         <button id="btn-modal-close" (click)="showCreateModal.set(false)" class="absolute top-4 right-4 text-brand-text-muted hover:text-white cursor-pointer">
           <svg lucideX class="w-5 h-5"></svg>
@@ -518,8 +518,8 @@
 
 <!-- Descriptor Room Modal Dialog -->
 @if (showCreateDescriptorModal()) {
-  <div id="modal-configure-descriptor-room" class="fixed inset-0 z-[100] flex items-center justify-center bg-brand-bg/90 backdrop-blur-xl animate-fade-in p-4">
-    <div class="bg-brand-card border border-brand-card-border p-8 rounded-2xl shadow-2xl max-w-lg w-full relative">
+  <div id="modal-configure-descriptor-room" class="fixed inset-0 z-[100] flex items-start sm:items-center justify-center bg-brand-bg/90 backdrop-blur-xl animate-fade-in overflow-y-auto p-4">
+  <div class="bg-brand-card border border-brand-card-border p-8 rounded-2xl shadow-2xl max-w-lg w-full relative my-auto">
       @if (!isEmbedded) {
         <button id="btn-descriptor-modal-close" (click)="showCreateDescriptorModal.set(false)" class="absolute top-4 right-4 text-brand-text-muted hover:text-white cursor-pointer">
           <svg lucideX class="w-5 h-5"></svg>

@@ -177,11 +177,10 @@ export class RoomPage {
     // Admin Locators
     this.backupAdminActionButton = page.getByRole('button', { name: 'Backup Admin' });
     this.copyAdminTokenButton = page.getByRole('button', { name: 'Copy Admin Token' });
-    this.claimCoordinatorLink = page.getByRole('button', {
-      name: 'Have the Admin Key? Claim Coordinator Role',
-    });
-    this.claimPasswordInput = page.getByPlaceholder('Paste Admin Key here...');
-    this.claimRoleButton = page.getByRole('button', { name: 'Claim' });
+    this.claimCoordinatorLink = this.page.locator('#btn-action-claim-admin');
+    this.claimPasswordInput = this.page.locator('#input-claim-admin-token');
+    this.claimRoleButton = this.page.locator('#btn-submit-claim-coordinator');
+    this.claimAdminModal = this.page.locator('#modal-claim-admin');
 
     this.verifyAllOutputsButton = page.getByRole('button', { name: /Verify All Outputs/i });
 
