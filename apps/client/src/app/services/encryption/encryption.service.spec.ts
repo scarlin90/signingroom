@@ -509,8 +509,8 @@ describe('EncryptionService (Angular Wrapper)', () => {
     const roleTokenId = roleTokenPt.substring(0, 8);
     const roleFlagsPt = JSON.stringify({
       tokenId: roleTokenId,
-      canUploadSignature: true,
-      canExportPsbt: false,
+      canContribute: true,
+      canExportPayload: false,
       canExportAudit: false,
       canViewDetails: true,
       canViewSigners: true,
@@ -701,7 +701,174 @@ describe('EncryptionService (Angular Wrapper)', () => {
       ) + '\n',
     );
 
-    // --- STATE_SYNC (Server-to-Client Aggregation) ---
+     // --- 2.19 UPLOAD_KEY_ORIGIN (Descriptor Room) ---
+    currentIvSeed = 78;
+    const keyOriginPt = JSON.stringify({
+      fingerprint: fpPt,
+      derivationPath: "m/48'/1'/0'/2'",
+      xpub: 'tpubDF623xUaFUQiZyxPrDxKVUezkmNbm6RZBKdkHZpA1oe3ntFhDX3mdxJQnduhpeJGXpE7TFMwm3kyAx3nbjbb1myQTbtc6TnMKZYNwgDycRy',
+      label: 'Alice Coldcard',
+    });
+    const aadKeyOrigin = getFieldAad(`key_origin:${blindedFp}`);
+    const encKeyOrigin = await service.encrypt(keyOriginPt, base64Key, aadKeyOrigin);
+    const ivKeyOrigin = ivHexFromSeed(78);
+
+    currentIvSeed = 90;
+    const logPtKeyOrigin = JSON.stringify({
+      timestamp: 1710000000000,
+      seq: 9,
+      roomId,
+      event: 'Key Origin Uploaded',
+      detail: `Signer: ${fpPt} (m/48'/1'/0'/2')`,
+      user: 'Guest (ABCD)',
+    });
+    const encLogKeyOrigin = await service.encrypt(logPtKeyOrigin, base64Key, aadAudit);
+    const ivLogKeyOrigin = ivHexFromSeed(90);
+
+    console.log(`### 2.19 UPLOAD_KEY_ORIGIN (Descriptor Room)`);
+    console.log(`* Fingerprint Plaintext: "${fpPt}"`);
+    console.log(`* Fingerprint Output (Blinded): ${blindedFp}`);
+    console.log(`* encryptedData Plaintext: ${keyOriginPt}`);
+    console.log(`* encryptedData AAD: "${aadKeyOrigin}"`);
+    console.log(`* encryptedData IV (Hex): ${ivKeyOrigin}`);
+    console.log(`* encryptedData Output (Base64): ${encKeyOrigin}`);
+    console.log(`* encryptedLogBlob Plaintext: ${logPtKeyOrigin}`);
+    console.log(`* encryptedLogBlob AAD: "${aadAudit}"`);
+    console.log(`* encryptedLogBlob IV (Hex): ${ivLogKeyOrigin}`);
+    console.log(`* encryptedLogBlob Output (Base64): ${encLogKeyOrigin}`);
+    console.log(
+      JSON.stringify(
+        {
+          type: 'UPLOAD_KEY_ORIGIN',
+          fingerprint: blindedFp,
+          data: { encryptedData: encKeyOrigin },
+          encryptedLogBlob: encLogKeyOrigin,
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+
+    // --- 2.20 PUBLISH_DESCRIPTOR (Descriptor Room - Admin Only) ---
+    currentIvSeed = 102;
+    const descriptorPt =
+      "wsh(sortedmulti(2,[af4b013d/48h/1h/0h/2h]tpubDF623xUaFUQiZyxPrDxKVUezkmNbm6RZBKdkHZpA1oe3ntFhDX3mdxJQnduhpeJGXpE7TFMwm3kyAx3nbjbb1myQTbtc6TnMKZYNwgDycRy/<0;1>/*))";
+    const aadDescriptor = getFieldAad('descriptor');
+    const encDescriptor = await service.encrypt(descriptorPt, base64Key, aadDescriptor);
+    const ivDescriptor = ivHexFromSeed(102);
+
+    currentIvSeed = 114;
+    const canonicalDescriptorPt = `${descriptorPt}#abcd1234`;
+    const aadCanonicalDescriptor = getFieldAad('canonical_descriptor');
+    const encCanonicalDescriptor = await service.encrypt(
+      canonicalDescriptorPt,
+      base64Key,
+      aadCanonicalDescriptor,
+    );
+    const ivCanonicalDescriptor = ivHexFromSeed(114);
+
+    currentIvSeed = 126;
+    const logPtPublishDesc = JSON.stringify({
+      timestamp: 1710000000000,
+      seq: 10,
+      roomId,
+      event: 'Descriptor Published',
+      detail: 'Coordinator published candidate wallet descriptor',
+      user: 'Coordinator',
+    });
+    const encLogPublishDesc = await service.encrypt(logPtPublishDesc, base64Key, aadAudit);
+    const ivLogPublishDesc = ivHexFromSeed(126);
+
+    console.log(`### 2.20 PUBLISH_DESCRIPTOR (Descriptor Room)`);
+    console.log(`* encryptedDescriptor Plaintext: "${descriptorPt}"`);
+    console.log(`* encryptedDescriptor AAD: "${aadDescriptor}"`);
+    console.log(`* encryptedDescriptor IV (Hex): ${ivDescriptor}`);
+    console.log(`* encryptedDescriptor Output (Base64): ${encDescriptor}`);
+    console.log(`* encryptedCanonicalDescriptor Plaintext: "${canonicalDescriptorPt}"`);
+    console.log(`* encryptedCanonicalDescriptor AAD: "${aadCanonicalDescriptor}"`);
+    console.log(`* encryptedCanonicalDescriptor IV (Hex): ${ivCanonicalDescriptor}`);
+    console.log(`* encryptedCanonicalDescriptor Output (Base64): ${encCanonicalDescriptor}`);
+    console.log(`* encryptedLogBlob Plaintext: ${logPtPublishDesc}`);
+    console.log(`* encryptedLogBlob AAD: "${aadAudit}"`);
+    console.log(`* encryptedLogBlob IV (Hex): ${ivLogPublishDesc}`);
+    console.log(`* encryptedLogBlob Output (Base64): ${encLogPublishDesc}`);
+    console.log(
+      JSON.stringify(
+        {
+          type: 'PUBLISH_DESCRIPTOR',
+          encryptedDescriptor: encDescriptor,
+          encryptedCanonicalDescriptor: encCanonicalDescriptor,
+          encryptedLogBlob: encLogPublishDesc,
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+
+    // --- 2.21 ATTEST_DESCRIPTOR (Descriptor Room) ---
+    currentIvSeed = 138;
+    const attestationPt = JSON.stringify({
+      fingerprint: fpPt,
+      canonicalChecksum: 'abcd1234',
+      verifiedAt: 1710000000000,
+      note: 'Verified on Coldcard',
+    });
+    const aadAttestation = getFieldAad(`descriptor_attestation:${blindedFp}`);
+    const encAttestation = await service.encrypt(attestationPt, base64Key, aadAttestation);
+    const ivAttestation = ivHexFromSeed(138);
+
+    currentIvSeed = 150;
+    const logPtAttest = JSON.stringify({
+      timestamp: 1710000000000,
+      seq: 11,
+      roomId,
+      event: 'Canonical Descriptor Verified',
+      detail: `Signer: ${fpPt} | Checksum: #abcd1234`,
+      user: 'Guest (ABCD)',
+    });
+    const encLogAttest = await service.encrypt(logPtAttest, base64Key, aadAudit);
+    const ivLogAttest = ivHexFromSeed(150);
+
+    console.log(`### 2.21 ATTEST_DESCRIPTOR (Descriptor Room)`);
+    console.log(`* Fingerprint Plaintext: "${fpPt}"`);
+    console.log(`* Fingerprint Output (Blinded): ${blindedFp}`);
+    console.log(`* encryptedData Plaintext: ${attestationPt}`);
+    console.log(`* encryptedData AAD: "${aadAttestation}"`);
+    console.log(`* encryptedData IV (Hex): ${ivAttestation}`);
+    console.log(`* encryptedData Output (Base64): ${encAttestation}`);
+    console.log(`* encryptedLogBlob Plaintext: ${logPtAttest}`);
+    console.log(`* encryptedLogBlob AAD: "${aadAudit}"`);
+    console.log(`* encryptedLogBlob IV (Hex): ${ivLogAttest}`);
+    console.log(`* encryptedLogBlob Output (Base64): ${encLogAttest}`);
+    console.log(
+      JSON.stringify(
+        {
+          type: 'ATTEST_DESCRIPTOR',
+          fingerprint: blindedFp,
+          data: { encryptedData: encAttestation },
+          encryptedLogBlob: encLogAttest,
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+
+    // --- Descriptor Policy (for Descriptor Room STATE_SYNC) ---
+    currentIvSeed = 162;
+    const descriptorPolicyPt = JSON.stringify({
+      scriptType: 'wsh-sortedmulti',
+      threshold: 2,
+      totalCosigners: 3,
+    });
+    const aadDescriptorPolicy = getFieldAad('descriptor_policy');
+    const encDescriptorPolicy = await service.encrypt(
+      descriptorPolicyPt,
+      base64Key,
+      aadDescriptorPolicy,
+    );
+    const ivDescriptorPolicy = ivHexFromSeed(162);
+
+    // --- STATE_SYNC (PSBT Room - Server-to-Client Aggregation) ---
     console.log(`### STATE_SYNC (Relay-to-Client)`);
     console.log(
       JSON.stringify(
@@ -724,6 +891,39 @@ describe('EncryptionService (Angular Wrapper)', () => {
           participants: participantsPayload,
           encryptedFinalTxHex: encHex,
           encryptedFinalTxId: encId,
+          connectedCount: 2,
+          protocolVersion: '2.0.0',
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+
+     // --- STATE_SYNC (Descriptor Room - Relay-to-Client) ---
+    console.log(`### STATE_SYNC (Descriptor Room - Relay-to-Client)`);
+    console.log(`* encryptedDescriptorPolicy Plaintext: ${descriptorPolicyPt}`);
+    console.log(`* encryptedDescriptorPolicy AAD: "${aadDescriptorPolicy}"`);
+    console.log(`* encryptedDescriptorPolicy IV (Hex): ${ivDescriptorPolicy}`);
+    console.log(`* encryptedDescriptorPolicy Output (Base64): ${encDescriptorPolicy}`);
+    console.log(
+      JSON.stringify(
+        {
+          type: 'STATE_SYNC',
+          roomId,
+          roomType: 'descriptor',
+          protocol: 'descriptor',
+          network: 'signet',
+          roomName: encRoomName,
+          encryptedDescriptor: encDescriptor,
+          encryptedDescriptorPolicy: encDescriptorPolicy,
+          encryptedCanonicalDescriptor: encCanonicalDescriptor,
+          keyOrigins: { [blindedFp]: encKeyOrigin },
+          attestations: { [blindedFp]: encAttestation },
+          isLocked: false,
+          auditLog: [chainedEnvelope0],
+          auditChainHead: chainHash0,
+          signerLabels: { [blindedFp]: encLabel },
+          participants: participantsPayload,
           connectedCount: 2,
           protocolVersion: '2.0.0',
         },

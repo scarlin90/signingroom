@@ -13,6 +13,7 @@ import {
   Inject,
   PLATFORM_ID,
   HostListener,
+  ViewChild
 } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -46,15 +47,10 @@ import {
   LucideFileCheck,
   LucideEdit2,
   LucideTag,
-  LucideBell,
-  LucideInfinity,
-  LucideArrowDown,
-  LucideBook,
   LucideQrCode,
   LucideEye,
   LucideEyeOff,
   LucideSearch,
-  LucideFileText,
   LucideNetwork,
   LucideShieldAlert,
   LucideShieldCheck,
@@ -69,15 +65,22 @@ import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { UrService } from '../../services/ur/ur.service';
 import { base64, hex } from '@scure/base';
 import { WidgetDispatcherService } from '../../services/widget-dispatcher/widget-dispatcher.service';
-import { PrivacySection, PrivacyState } from '../../models/widget-events.model';
+import { PrivacySection } from '../../models/widget-events.model';
 import { EncryptionEngine, TxDerivationInfo, PsbtUtils } from '@signing-room/sdk';
 import { ConfigService } from '../../services/config/config.service';
+import { DescriptorRoomViewComponent } from '../../components/descriptor-room-view/descriptor-room-view.component';
+import {
+  SignerCardItem,
+  SignersPanelComponent,
+} from '../../components/signers-panel/signers-panel.component';
 
 @Component({
   selector: 'app-room',
   standalone: true,
   imports: [
     CommonModule,
+    DescriptorRoomViewComponent,
+    SignersPanelComponent,
     FormsModule,
     RouterModule,
     LucideShield,
@@ -107,7 +110,6 @@ import { ConfigService } from '../../services/config/config.service';
     LucideFileCheck,
     LucideEdit2,
     LucideTag,
-    LucideBell,
     LucideQrCode,
     LucideEye,
     LucideEyeOff,
@@ -136,7 +138,11 @@ export class RoomComponent implements OnInit, OnDestroy {
     this.socket.disconnect();
   }
 
-  // Math is still required for template calculations
+  @ViewChild(DescriptorRoomViewComponent)
+  private descriptorRoomView?: DescriptorRoomViewComponent;
+  public descriptorQrTarget = signal<'external-json' | 'multipath'>('external-json');
+  private lastEmittedVerifiedChecksum: string | null = null;
+
   readonly Math = Math;
 
   public roomId = signal<string | null>(null);
@@ -200,8 +206,28 @@ export class RoomComponent implements OnInit, OnDestroy {
     });
   });
 
+  public psbtSignerItems = computed<SignerCardItem[]>(() => {
+    const phase = this.socket.ceremonyPhase();
+    const isRound1 = phase === 'GATHERING_NONCES' || phase === 'AGGREGATING_NONCES';
+    const labels = this.socket.roomState()?.signerLabels || {};
+
+    return this.socket.signers().map((signer) => {
+      const showNonceDone = !signer.signed && signer.hasNonce && isRound1;
+      const isComplete = signer.signed || showNonceDone;
+
+      return {
+        fingerprint: signer.fingerprint,
+        label: labels[signer.fingerprint],
+        isComplete,
+        statusText: signer.signed ? 'Signed' : showNonceDone ? 'Nonce Ready' : undefined,
+        canNudge: !isComplete,
+      };
+    });
+  });
+
   public showLabelModal = signal(false);
-  public showClaimInput = signal(false);
+  public showClaimModal = signal(false);
+  public showClaimSecret = signal(false);
 
   public showConfirmModal = signal(false);
   public confirmData = signal({
@@ -215,7 +241,9 @@ export class RoomComponent implements OnInit, OnDestroy {
   public finalHex = computed(() => this.socket.roomState()?.finalTxHex || null);
   public absoluteTimelock = computed(() => this.socket.txDetails()?.lockTime || 0);
   public hasRelativeTimelock = computed(() => this.socket.txDetails()?.hasRelativeTimelock || false);
-  public relativeTimelockValue = computed(() => this.socket.txDetails()?.relativeTimelockValue || null);
+  public relativeTimelockValue = computed(
+    () => this.socket.txDetails()?.relativeTimelockValue || null,
+  );
 
   public copied = signal(false);
   public showShareModal = signal(false);
@@ -230,15 +258,12 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   // --- Granular Role Generation Signals ---
   public roleFlags = signal({
-    // Core Signing Flow (Default ON)
-    canUploadSignature: true,  
-    canExportPsbt: true,
+    canContribute: true,
+    canExportPayload: true,
     canViewDetails: true,
-    
-    // Privacy & Lateral Movement (Default OFF)
-    canExportAudit: false,     
-    canViewSigners: false,     
-    canShareSession: false,    
+    canExportAudit: false,
+    canViewSigners: false,
+    canShareSession: false,
   });
 
   public isGeneratingRole = signal(false);
@@ -284,13 +309,11 @@ export class RoomComponent implements OnInit, OnDestroy {
   formattedAbsoluteTimelock = computed(() => {
     const lockTime = this.absoluteTimelock();
     if (!lockTime) return '';
-    
-    // Bitcoin consensus: values >= 500,000,000 are Unix timestamps (seconds)
+
     if (lockTime >= 500000000) {
       return `Timestamp: ${new Date(lockTime * 1000).toLocaleString()}`;
     }
-    
-    // Values < 500,000,000 are block heights
+
     return `Block Height: ${lockTime.toLocaleString()}`;
   });
 
@@ -358,14 +381,29 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     effect(() => {
       const state = this.socket.roomState();
-      const signers = this.socket.signers();
+      const config = this.configService.config();
+      const brandName = config.brandName + (config.brandSuffix || '');
 
+      if (this.socket.isDescriptorRoom()) {
+        const progress = this.socket.descriptorProgress();
+        const total =
+          this.socket.descriptorPolicy()?.totalCosigners || progress.keyOriginsCount || 0;
+        const remaining = Math.max(0, total - progress.attestationsCount);
+
+        if (progress.allAttested) {
+          this.titleService.setTitle(`✅ Descriptor Verified | ${brandName}`);
+        } else if (state?.isLocked) {
+          this.titleService.setTitle(`🔒 Room Locked | ${brandName}`);
+        } else {
+          this.titleService.setTitle(`🔑 ${remaining} Attestations Needed | ${brandName}`);
+        }
+        return;
+      }
+
+      const signers = this.socket.signers();
       const signedCount = signers.filter((s) => s.signed).length;
       const threshold = this.requiredSignatures;
       const remaining = Math.max(0, threshold - signedCount);
-
-      const config = this.configService.config();
-      const brandName = config.brandName + (config.brandSuffix || '');
 
       if (this.finalHex()) {
         this.titleService.setTitle(`✅ Ready to Broadcast | ${brandName}`);
@@ -390,7 +428,6 @@ export class RoomComponent implements OnInit, OnDestroy {
           (ps) => !currentSessions.some((cs) => cs.id === ps.id),
         );
 
-        // Find users who just changed their display name!
         const nameChanged = currentSessions.filter((cs) => {
           const prev = this.previousSessions.find((ps) => ps.id === cs.id);
           return prev && prev.displayName !== cs.displayName;
@@ -404,7 +441,6 @@ export class RoomComponent implements OnInit, OnDestroy {
         );
 
         nameChanged.forEach((p) => {
-          // Only broadcast if it's someone ELSE (our own local save handles 'self')
           if (p.id !== this.socket.currentSessionId()) {
             this.dispatcher.emitParticipantLabelled(
               'participant',
@@ -473,6 +509,117 @@ export class RoomComponent implements OnInit, OnDestroy {
 
       this.previousCeremonyPhase = phase;
     });
+
+    // --- DESCRIPTOR KEY ORIGIN TRACKER ---
+    this.socket.networkKeyOriginReceived$.subscribe((data) => {
+      const sessions = this.socket.activeSessions();
+      const uploaderSession = sessions.find((s) => s.id === data.sessionId);
+      const label =
+        this.socket.roomState()?.signerLabels?.[data.fingerprint] || data.record?.label;
+      const expectedCosigners =
+        this.socket.descriptorPolicy()?.totalCosigners || this.socket.keyOrigins().length;
+
+      this.dispatcher.emitKeyOriginReceived({
+        fingerprint: data.fingerprint,
+        derivationPath: data.record.derivationPath,
+        xpub: data.record.xpub,
+        signerLabel: label,
+        signerSessionId: data.sessionId,
+        signerName: uploaderSession?.displayName,
+        keyOriginsCount: this.socket.keyOrigins().length,
+        expectedCosigners,
+      });
+    });
+
+    // --- DESCRIPTOR PUBLISHED TRACKER ---
+    this.socket.sdk.onEvent('DESCRIPTOR_PUBLISHED_DECRYPTED').subscribe(() => {
+      const state = this.socket.roomState();
+      const canonical = state?.canonicalDescriptor || state?.descriptor;
+      if (!canonical) return;
+
+      const policy = this.socket.descriptorPolicy();
+      const checksum = this.socket.getDescriptorChecksum(canonical) || '';
+
+      if (this.lastEmittedVerifiedChecksum !== checksum) {
+        this.lastEmittedVerifiedChecksum = null;
+      }
+
+      this.dispatcher.emitDescriptorPublished({
+        descriptor: state?.descriptor || canonical,
+        canonicalDescriptor: canonical,
+        checksum,
+        scriptType: policy?.scriptType || 'custom',
+        threshold: policy?.threshold || 0,
+        totalCosigners: policy?.totalCosigners || this.socket.keyOrigins().length,
+        keyOriginsCount: this.socket.keyOrigins().length,
+      });
+    });
+
+    // --- DESCRIPTOR ATTESTATION TRACKER ---
+    this.socket.networkDescriptorAttested$.subscribe((data) => {
+      const sessions = this.socket.activeSessions();
+      const attestorSession = sessions.find((s) => s.id === data.sessionId);
+      const label = this.socket.roomState()?.signerLabels?.[data.fingerprint];
+      const expectedCosigners =
+        this.socket.descriptorPolicy()?.totalCosigners || this.socket.keyOrigins().length;
+
+      this.dispatcher.emitDescriptorAttested({
+        fingerprint: data.fingerprint,
+        canonicalChecksum: data.canonicalChecksum,
+        signerLabel: label,
+        signerSessionId: data.sessionId,
+        signerName: attestorSession?.displayName,
+        attestationsCount: Object.keys(this.socket.attestations()).length,
+        expectedCosigners,
+      });
+    });
+
+    // --- DESCRIPTOR VERIFIED COMPLETION WEBHOOK ---
+    effect(() => {
+      if (!this.socket.isDescriptorRoom()) return;
+
+      const state = this.socket.roomState();
+      const progress = this.socket.descriptorProgress();
+      const canonical = state?.canonicalDescriptor || state?.descriptor;
+
+      if (
+        !canonical ||
+        !progress.allAttested ||
+        !this.isEmbedded ||
+        !this.socket.isCoordinator()
+      ) {
+        return;
+      }
+
+      const checksum = this.socket.getDescriptorChecksum(canonical) || '';
+      if (this.lastEmittedVerifiedChecksum === checksum) return;
+      this.lastEmittedVerifiedChecksum = checksum;
+
+      void (async () => {
+        try {
+          const sanitizedState = { ...state } as any;
+          delete sanitizedState.expectedPass;
+
+          const pdfData = await this.getPdfDocument();
+          const pdfBase64 = pdfData ? pdfData.doc.output('datauristring') : null;
+
+          this.dispatcher.emitDescriptorVerified({
+            descriptor: canonical,
+            checksum,
+            policy: this.socket.descriptorPolicy(),
+            keyOrigins: this.socket.keyOrigins(),
+            attestations: this.socket.attestations(),
+            roomState: sanitizedState,
+            auditLogCsv: this.socket.getAuditLogCsv(),
+            descriptorCsv: this.socket.getSettlementCsvData(),
+            auditPdfUri: pdfBase64,
+          });
+        } catch (e) {
+          console.error('Failed to emit descriptorVerified webhook', e);
+          this.lastEmittedVerifiedChecksum = null;
+        }
+      })();
+    });
   }
 
   ngOnInit() {
@@ -503,14 +650,12 @@ export class RoomComponent implements OnInit, OnDestroy {
         const isAlreadyConnected = this.socket.status() === 'connected';
         const isCorrectRoom = this.socket.sdk.store.getState()?.roomId === id;
 
-        // DO NOT disconnect if we are already in the correct room!
         if (isAlreadyConnected && isCorrectRoom) {
           return;
         }
 
         if (fragmentKey) {
           this.socket.setRoomKey(fragmentKey);
-          // We only disconnect if we are switching rooms or if connection is dead
           await this.socket.connect(id, fragmentKey);
         } else {
           this.socket.decryptionError.set('Missing decryption key');
@@ -587,12 +732,11 @@ export class RoomComponent implements OnInit, OnDestroy {
     try {
       const psbtContent = await this.socket.sdk.parsePsbtFile(file);
 
-      // Stop immediately if the PSBT fails phase/ceremony validation
       if (!this.validateCeremonyPayload(psbtContent)) {
         event.target.value = '';
         return;
       }
-      
+
       if (type === 'nonce') {
         await this.socket.uploadNonce(psbtContent);
         this.dispatcher.emitPsbtImported('upload-nonce' as any);
@@ -600,7 +744,7 @@ export class RoomComponent implements OnInit, OnDestroy {
         await this.socket.uploadSignature(psbtContent);
         this.dispatcher.emitPsbtImported('upload');
       }
-      
+
       event.target.value = '';
     } catch (e) {
       console.error(e);
@@ -640,23 +784,33 @@ export class RoomComponent implements OnInit, OnDestroy {
     this.dispatcher.emitDownloadTriggered('unsigned-psbt');
   }
 
-  async claimRole() {
-    if (this.claimPassword) {
-      const cleanToken = this.claimPassword.trim();
+  openClaimModal() {
+    this.claimPassword = '';
+    this.showClaimSecret.set(false);
+    this.showClaimModal.set(true);
+    this.dispatcher.emitModalView('Claim Coordinator Role');
+  }
 
-      // Send the clear token to the relay via WebSocket to claim the room
-      this.socket.claimCoordinator(cleanToken);
+  closeClaimModal() {
+    this.showClaimModal.set(false);
+    this.showClaimSecret.set(false);
+    this.claimPassword = '';
+  }
 
-      const encryptedToken = await this.encryptionEngine.encrypt(
-        cleanToken,
-        this.socket.getRoomKey() || '',
-      );
+  async claimRole(token?: string) {
+    const raw = (token ?? this.claimPassword).trim();
+    if (!raw) return;
 
-      sessionStorage.setItem(`admin_token_${this.roomId()}`, encryptedToken);
+    this.socket.claimCoordinator(raw);
 
-      this.showClaimInput.set(false);
-      this.claimPassword = '';
-    }
+    const encryptedToken = await this.encryptionEngine.encrypt(
+      raw,
+      this.socket.getRoomKey() || '',
+    );
+
+    sessionStorage.setItem(`admin_token_${this.roomId()}`, encryptedToken);
+
+    this.closeClaimModal();
   }
 
   closeRoom() {
@@ -725,12 +879,12 @@ export class RoomComponent implements OnInit, OnDestroy {
     );
   }
 
-  openLabelModal(fingerprint: string) {
+  openLabelModal(fingerprint: string, fallbackLabel?: string) {
     const current = this.socket.roomState()?.signerLabels?.[fingerprint] || '';
     const saved = this.socket.getLocalLabel(fingerprint);
 
     this.editingFingerprint.set(fingerprint);
-    this.editingLabel.set(current || saved || '');
+    this.editingLabel.set(current || fallbackLabel || saved || '');
     this.saveToBook.set(!!saved);
     this.signerBookTtlDays.set(this.socket.getLocalLabelTtl(fingerprint));
     this.showLabelModal.set(true);
@@ -848,9 +1002,9 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.copiedTxId.set(true);
 
         const shortTxId = `${txId.slice(0, 8)}...`;
-        
-        this.socket.logAction('TxID Copied', shortTxId); 
-        
+
+        this.socket.logAction('TxID Copied', shortTxId);
+
         this.dispatcher.emitDataCopied('tx-id' as any);
 
         setTimeout(() => {
@@ -889,7 +1043,6 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     this.dispatcher.emitDataCopied('session-id');
 
-    // Reset it after 2 seconds
     setTimeout(() => this.copiedSessionId.set(null), 2000);
   }
 
@@ -940,16 +1093,13 @@ export class RoomComponent implements OnInit, OnDestroy {
   async finalize() {
     if (this.isExpired()) return;
 
-    // Capture initial state just for the whitelist check
     const initialState = this.socket.roomState();
 
     const doFinalize = async () => {
       try {
-        // Await the finalization FIRST. The SDK returns the hex and txId.
         const finalized = await this.socket.finalizeTransaction();
 
         if (finalized) {
-          // Fetch the FRESH state now that finalization is complete
           const freshState = this.socket.roomState();
 
           if (
@@ -968,7 +1118,6 @@ export class RoomComponent implements OnInit, OnDestroy {
             const pdfData = await this.getPdfDocument();
             const pdfBase64 = pdfData ? pdfData.doc.output('datauristring') : null;
 
-            // Emit using the fresh state
             this.dispatcher.emitTransactionFinalized({
               txId: freshState.finalTxId,
               txHex: freshState.finalTxHex,
@@ -978,14 +1127,12 @@ export class RoomComponent implements OnInit, OnDestroy {
               auditPdfUri: pdfBase64,
             });
           }
-
         }
       } catch (e) {
         console.error('Failed to finalize transaction', e);
       }
     };
 
-    // Whitelist check uses the initialState captured at the top
     if (initialState?.whitelist && initialState.whitelist.length > 0) {
       const outputs = this.socket.txDetails()?.outputs || [];
 
@@ -1049,7 +1196,6 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   closeConfirmModal() {
     this.showConfirmModal.set(false);
-    // Reset state
     this.confirmData.set({
       title: '',
       message: '',
@@ -1165,7 +1311,6 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   async executeCsvDownload() {
     this.showCsvModal.set(false);
-    //await this.socket.logAction('CSV Export', 'Downloaded settlement data');
     this.dispatcher.emitDownloadTriggered('csv');
     await this.delay(1000);
     this.downloadCsv();
@@ -1187,9 +1332,10 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     const link = document.createElement('a');
     link.setAttribute('href', url);
+    const prefix = this.socket.isDescriptorRoom() ? 'descriptor' : 'settlement';
     link.setAttribute(
       'download',
-      `settlement_${roomId}_${new Date().toISOString().slice(0, 10)}.csv`,
+      `${prefix}_${roomId}_${new Date().toISOString().slice(0, 10)}.csv`,
     );
 
     document.body.appendChild(link);
@@ -1296,26 +1442,44 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   public getFullShareLink(includeCurrentToken: boolean = false): string {
-    const token = includeCurrentToken && this.socket.sdk.currentRoleToken 
-      ? this.socket.sdk.currentRoleToken 
-      : undefined;
-      
+    const token =
+      includeCurrentToken && this.socket.sdk.currentRoleToken
+        ? this.socket.sdk.currentRoleToken
+        : undefined;
+
     return this.socket.getRoomLink(window.location.origin, true, token);
   }
 
-  nudgeSigner(fingerprint: string) {
-    const label = this.getSignerLabel(fingerprint);
-    const isRound1 = this.socket.ceremonyPhase() === 'GATHERING_NONCES';
-    const actionNeeded = isRound1 ? 'Round 1 Public Nonce needed' : 'Signature needed';
-    const msg = `${actionNeeded} from: ${label}\n${this.getFullShareLink(false)}`;
+  nudgeSigner(fingerprint: string, fallbackLabel?: string) {
+    let targetLabel: string;
+    if (fingerprint) {
+      const roomLabel = this.socket.roomState()?.signerLabels?.[fingerprint] || fallbackLabel;
+      targetLabel = roomLabel ? `${roomLabel} (${fingerprint})` : fingerprint;
+    } else {
+      targetLabel = fallbackLabel || 'Cosigner';
+    }
+
+    let actionNeeded: string;
+    if (this.socket.isDescriptorRoom()) {
+      const state = this.socket.roomState();
+      const hasDescriptor = !!(state?.canonicalDescriptor || state?.descriptor);
+      actionNeeded = hasDescriptor
+        ? 'Descriptor attestation needed'
+        : 'Hardware key origin (xpub) needed';
+    } else {
+      const isRound1 = this.socket.ceremonyPhase() === 'GATHERING_NONCES';
+      actionNeeded = isRound1 ? 'Round 1 Public Nonce needed' : 'Signature needed';
+    }
+
+    const msg = `${actionNeeded} from: ${targetLabel}\n${this.getFullShareLink(false)}`;
 
     navigator.clipboard.writeText(msg).then(() => {
       this.openAlert(
         'Nudge Message Copied',
-        `Nudge message for ${label} copied! Paste it in your chat app.`,
+        `Nudge message for ${targetLabel} copied! Paste it in your chat app.`,
       );
     });
-    this.socket.logAction('Nudge Sent', `Reminder sent to ${label}`);
+    this.socket.logAction('Nudge Sent', `Reminder sent to ${targetLabel}`);
   }
 
   openShareModal() {
@@ -1328,16 +1492,10 @@ export class RoomComponent implements OnInit, OnDestroy {
     setTimeout(() => this.shareStep.set(1), 300);
   }
 
-  /**
-   * Toggles a specific capability flag for the link generator.
-   */
   toggleRoleFlag(flag: keyof ReturnType<typeof this.roleFlags>) {
     this.roleFlags.update((f) => ({ ...f, [flag]: !f[flag] }));
   }
 
-  /**
-   * Generates a restricted role link and copies either the full URL or just the fragment key.
-   */
   async generateAndCopy(type: 'full' | 'key') {
     this.activeGenType.set(type);
     this.isGeneratingRole.set(true);
@@ -1464,9 +1622,6 @@ export class RoomComponent implements OnInit, OnDestroy {
   showPrivacyWarning = signal(false);
   pendingUnblurSection = signal<PrivacySection | null>(null);
 
-  /**
-   * Handles the click of the Eye icon for any section.
-   */
   togglePrivacyBlur(section: PrivacySection) {
     if (this.blurStates()[section]) {
       this.pendingUnblurSection.set(section);
@@ -1481,16 +1636,12 @@ export class RoomComponent implements OnInit, OnDestroy {
     }
   }
 
-  /**
-   * Called when the user clicks "Acknowledge & Reveal" on the modal.
-   */
   confirmUnblur() {
     const section = this.pendingUnblurSection();
     if (section) {
       this.blurStates.update((s) => ({ ...s, [section]: false }));
       this.socket.logAction('Privacy Toggle', `Revealed ${section} section`);
 
-      // EMIT: Reveal Specific Section Action
       this.dispatcher.emitPrivacyToggle(section, 'reveal-section');
     }
 
@@ -1498,9 +1649,6 @@ export class RoomComponent implements OnInit, OnDestroy {
     this.pendingUnblurSection.set(null);
   }
 
-  /**
-   * Called when the user clicks "Reveal All" on the modal.
-   */
   confirmUnblurAll() {
     this.blurStates.set({
       'transaction-overview': false,
@@ -1516,9 +1664,6 @@ export class RoomComponent implements OnInit, OnDestroy {
     this.pendingUnblurSection.set(null);
   }
 
-  /**
-   * Closes the privacy warning modal without revealing.
-   */
   closePrivacyWarning() {
     const section = this.pendingUnblurSection();
     if (section) {
@@ -1530,10 +1675,27 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   openFountainModal() {
+    if (this.socket.isDescriptorRoom()) {
+      this.exportFormat.set('bbqr');
+    }
     this.regenerateFrames();
     this.showFountainModal.set(true);
     this.isFountainRevealed.set(false);
-    this.dispatcher.emitModalView('Export PSBT (Air-Gapped)');
+    this.dispatcher.emitModalView(
+      this.socket.isDescriptorRoom()
+        ? 'Export Descriptor (Air-Gapped)'
+        : 'Export PSBT (Air-Gapped)',
+    );
+  }
+
+  setDescriptorQrTarget(target: 'external-json' | 'multipath') {
+    this.descriptorQrTarget.set(target);
+    if (this.showFountainModal()) {
+      this.regenerateFrames();
+      if (this.isFountainRevealed()) {
+        this.startFountainAnimation();
+      }
+    }
   }
 
   setExportFormat(format: 'ur' | 'bbqr') {
@@ -1551,9 +1713,29 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   regenerateFrames() {
     const state = this.socket.roomState();
-    const psbtData = state?.psbt || state?.transientPsbt;
-    if (!psbtData) return;
     try {
+      if (this.socket.isDescriptorRoom()) {
+        const desc = state?.canonicalDescriptor || state?.descriptor;
+        if (!desc) return;
+
+        const isExternal = this.descriptorQrTarget() === 'external-json';
+        const payload = isExternal
+          ? this.socket.getExternalDescriptorExport(state?.roomName || 'SigningRoom')
+              ?.externalDescriptor || desc
+          : desc;
+
+        if (this.exportFormat() === 'bbqr') {
+          this.activeFountainFrames = this.urService.generateBBQrTextFrames(payload, 'U');
+        } else {
+          this.activeFountainFrames = this.urService.generateUrTextFrames(payload);
+        }
+        this.currentFrameIndex.set(0);
+        return;
+      }
+
+      const psbtData = state?.psbt || state?.transientPsbt;
+      if (!psbtData) return;
+
       if (this.exportFormat() === 'ur') {
         this.activeFountainFrames = this.urService.generateFrames(psbtData);
       } else {
@@ -1571,16 +1753,18 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     this.dispatcher.emitFountainStateChanged(nextState, this.exportFormat());
 
+    const artifactLabel = this.socket.isDescriptorRoom() ? 'Descriptor' : 'PSBT';
+
     if (nextState) {
       this.socket.logAction(
         'Privacy Toggle',
-        `Revealed ${this.exportFormat().toUpperCase()} PSBT QR`,
+        `Revealed ${this.exportFormat().toUpperCase()} ${artifactLabel} QR`,
       );
       this.startFountainAnimation();
     } else {
       this.socket.logAction(
         'Privacy Toggle',
-        `Blurred ${this.exportFormat().toUpperCase()} PSBT QR`,
+        `Blurred ${this.exportFormat().toUpperCase()} ${artifactLabel} QR`,
       );
       this.stopFountainAnimation();
     }
@@ -1626,7 +1810,9 @@ export class RoomComponent implements OnInit, OnDestroy {
     this.isScanningSigned.set(true);
     this.urService.resetDecoder();
 
-    this.dispatcher.emitModalView('Import PSBT (Scanner)');
+    this.dispatcher.emitModalView(
+      this.socket.isDescriptorRoom() ? 'Import Key Origin (Scanner)' : 'Import PSBT (Scanner)',
+    );
 
     setTimeout(async () => {
       this.html5QrCode = new Html5Qrcode('signer-reader', {
@@ -1683,8 +1869,16 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   handleScanResult(decodedText: string) {
-    const fullHex = this.urService.processFragment(decodedText);
+    if (this.socket.isDescriptorRoom()) {
+      const text = this.urService.processTextFragment(decodedText);
+      if (text) {
+        this.stopScanner();
+        void this.descriptorRoomView?.handleImportedKeyData(text, 'scan');
+      }
+      return;
+    }
 
+    const fullHex = this.urService.processFragment(decodedText);
     if (fullHex) {
       this.stopScanner();
       this.processScannedData(fullHex);
@@ -1729,13 +1923,12 @@ export class RoomComponent implements OnInit, OnDestroy {
       const psbtBytes = /^[0-9a-fA-F]+$/.test(clean) ? hex.decode(clean) : base64.decode(clean);
       const normalizedBase64 = base64.encode(psbtBytes);
 
-      // Stop immediately if the scanned PSBT fails phase/ceremony validation
       if (!this.validateCeremonyPayload(normalizedBase64)) {
         return;
       }
 
       const phase = this.socket.ceremonyPhase();
-      
+
       if (phase === 'GATHERING_NONCES') {
         await this.socket.uploadNonce(normalizedBase64);
         this.dispatcher.emitPsbtImported('scan-nonce' as any);
@@ -1757,10 +1950,6 @@ export class RoomComponent implements OnInit, OnDestroy {
     }
   }
 
-  /**
-   * Validates an imported PSBT against the active ceremony phase, transaction ID,
-   * and existing signer contributions before broadcasting to the room.
-   */
   private validateCeremonyPayload(psbtBase64: string): boolean {
     const state = this.socket.roomState();
     const phase = this.socket.ceremonyPhase();
@@ -1769,7 +1958,6 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     const inspection = PsbtUtils.inspectCeremonyPayload(psbtBase64);
 
-    // Corrupt / Unparseable PSBT
     if (!inspection.isValidPsbt) {
       this.openAlert(
         'Invalid PSBT Data',
@@ -1778,7 +1966,6 @@ export class RoomComponent implements OnInit, OnDestroy {
       return false;
     }
 
-    // Transaction Mismatch Check
     const expectedTxId = this.socket.txDetails()?.txId;
     if (expectedTxId && inspection.txId && expectedTxId !== inspection.txId) {
       this.openAlert(
@@ -1788,7 +1975,6 @@ export class RoomComponent implements OnInit, OnDestroy {
       return false;
     }
 
-    // Guard against uploading while Coordinator is mid-aggregation
     if (phase === 'AGGREGATING_NONCES') {
       this.openAlert(
         'Aggregation in Progress',
@@ -1797,9 +1983,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       return false;
     }
 
-    // ROUND 1 VALIDATION (MuSig2 Nonce Collection)
     if (isMuSig2 && phase === 'GATHERING_NONCES') {
-      // User uploaded a signature during Step 1!
       if (inspection.hasMuSig2PartialSig || inspection.hasStandardSig) {
         this.openAlert(
           'Wrong Ceremony Step (Step 1 of 2)',
@@ -1808,7 +1992,6 @@ export class RoomComponent implements OnInit, OnDestroy {
         return false;
       }
 
-      // User re-uploaded the blank setup file with no nonces
       if (!inspection.hasMuSig2Nonce || inspection.nonceFingerprints.length === 0) {
         this.openAlert(
           'No Public Nonce Found',
@@ -1817,7 +2000,6 @@ export class RoomComponent implements OnInit, OnDestroy {
         return false;
       }
 
-      // Duplicate nonce upload (signer already hasNonce in Round 1)
       const newNonceSigners = inspection.nonceFingerprints.filter((fp: string) => {
         const existing = currentSigners.find((s) => s.fingerprint === fp);
         return existing && !existing.hasNonce;
@@ -1837,9 +2019,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       return true;
     }
 
-    // ROUND 2 (MuSig2) OR STANDARD SIGNING VALIDATION
     if (isMuSig2) {
-      // User uploaded a Round 1 Nonce file during Step 2 (no partial signature present)
       if (!inspection.hasMuSig2PartialSig) {
         if (inspection.hasMuSig2Nonce) {
           this.openAlert(
@@ -1855,7 +2035,6 @@ export class RoomComponent implements OnInit, OnDestroy {
         return false;
       }
     } else {
-      // Standard (non-MuSig2) room: ensure at least one signature is present
       if (!inspection.hasStandardSig && !inspection.hasMuSig2PartialSig) {
         this.openAlert(
           'No Signature Found',
@@ -1865,7 +2044,6 @@ export class RoomComponent implements OnInit, OnDestroy {
       }
     }
 
-    // Duplicate signature upload (signer already signed)
     if (inspection.signedFingerprints.length > 0) {
       const newSignedSigners = inspection.signedFingerprints.filter((fp: string) => {
         const existing = currentSigners.find((s) => s.fingerprint === fp);
@@ -1903,15 +2081,12 @@ export class RoomComponent implements OnInit, OnDestroy {
     }
   }
 
-  /**
-   * Splits an address into the prefix (first 4), body, and checksum (last 6).
-   */
   splitAddress(address: string): { prefix: string; body: string; checksum: string } {
     if (!address || address.length < 14) return { prefix: '', body: address, checksum: '' };
     return {
       prefix: address.slice(0, 4),
       body: address.slice(4, -6),
-      checksum: address.slice(-6)
+      checksum: address.slice(-6),
     };
   }
 

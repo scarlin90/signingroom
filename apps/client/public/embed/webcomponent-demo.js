@@ -11,6 +11,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 // Widget Logic
 const widgetWrapper = document.getElementById('widget-wrapper');
 const injectBtn = document.getElementById('inject-btn');
+const injectDescriptorBtn = document.getElementById('inject-descriptor-btn');
 const loadGuestBtn = document.getElementById('load-guest-btn');
 const logOutput = document.getElementById('log-output');
 
@@ -28,24 +29,24 @@ function log(msg) {
     logOutput.prepend(logEntry);
 }
 
-function mountWidget(roomId = null, key = null, viewMode = null) {
-    widgetWrapper.innerHTML = ''; 
-    
+function mountWidget(roomId = null, key = null, viewMode = null, roomType = null) {
+    widgetWrapper.innerHTML = '';
+
     const newWidget = document.createElement('signing-room');
     newWidget.id = 'multisig-widget';
     newWidget.setAttribute('network', 'signet');
     newWidget.setAttribute('hide-header', false);
-    
+
     const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     const relayUrl = isLocalhost ? `http://${window.location.hostname}:4200` : window.location.origin;
-    
+
     newWidget.setAttribute('relay-endpoint', relayUrl);
-    
+
+    if (roomType) newWidget.setAttribute('room-type', roomType);
     if (viewMode) newWidget.setAttribute('view', viewMode);
-    
     if (roomId) newWidget.setAttribute('room-id', roomId);
     if (key) newWidget.setAttribute('decryption-key', key);
-    
+
     widgetWrapper.appendChild(newWidget);
 
     // ----------------------------------------------------
@@ -61,7 +62,8 @@ function mountWidget(roomId = null, key = null, viewMode = null) {
 
     newWidget.addEventListener('roomCreated', (e) => {
         const data = e.detail;
-        log(`(SYSTEM) [Room: ${data.roomId}] Room Initialized on ${data.network.toUpperCase()}`);
+        const typeLabel = data.roomType === 'descriptor' ? 'Descriptor Room' : 'PSBT Room';
+        log(`(SYSTEM) [Room: ${data.roomId}] ${typeLabel} Initialized on ${data.network.toUpperCase()}`);
     });
 
     newWidget.addEventListener('transactionFinalized', (e) => {
@@ -89,17 +91,18 @@ function mountWidget(roomId = null, key = null, viewMode = null) {
     newWidget.addEventListener('roleGenerated', (e) => {
         const data = e.detail;
         const c = data.constraints || {};
-        
+        const isDescriptor = data.roomType === 'descriptor';
+
         const allowed = [];
-        if (c.canUploadSignature) allowed.push('Sign');
-        if (c.canExportPsbt) allowed.push('PSBT');
+        if (c.canContribute) allowed.push(isDescriptor ? 'Contribute' : 'Sign');
+        if (c.canExportPayload) allowed.push(isDescriptor ? 'Descriptor' : 'PSBT');
         if (c.canExportAudit) allowed.push('Audit');
-        if (c.canViewDetails) allowed.push('TxDetails');
+        if (c.canViewDetails) allowed.push(isDescriptor ? 'Details' : 'TxDetails');
         if (c.canViewSigners) allowed.push('Signers');
         if (c.canShareSession) allowed.push('Share');
 
         const permissions = allowed.length > 0 ? allowed.join(', ') : 'None (Blind Read-Only)';
-        
+
         log(`${getContextPrefix(data)} RBAC: Coordinator generated role link. Allowed: ${permissions}`);
     });
 
@@ -231,6 +234,59 @@ function mountWidget(roomId = null, key = null, viewMode = null) {
         log(`${getContextPrefix(data)} ERROR: ${e.detail.message}`);
     });
 
+    newWidget.addEventListener('keyOriginImported', (e) => {
+        const data = e.detail;
+        log(`${getContextPrefix(data)} Descriptor Import: [${data.fingerprint}] imported as ${data.mode} via ${data.method}`);
+    });
+
+    newWidget.addEventListener('keyOriginReceived', (e) => {
+        const data = e.detail;
+        const name = data.signerName ? ` (${data.signerName})` : '';
+        const label = data.signerLabel ? `"${data.signerLabel}"` : `[${data.fingerprint}]`;
+        const sessionInfo = data.signerSessionId ? ` via Session [${data.signerSessionId.substring(0, 8)}]` : '';
+        log(`${getContextPrefix(data)} Descriptor: Key origin received for ${label}${name}${sessionInfo} (${data.keyOriginsCount}/${data.expectedCosigners})`);
+    });
+
+    newWidget.addEventListener('descriptorPublished', (e) => {
+        const data = e.detail;
+        log(`${getContextPrefix(data)} Descriptor Published: #${data.checksum} (${data.scriptType}, ${data.keyOriginsCount} keys)`);
+    });
+
+    newWidget.addEventListener('descriptorAttested', (e) => {
+        const data = e.detail;
+        const name = data.signerName ? ` (${data.signerName})` : '';
+        const label = data.signerLabel ? `"${data.signerLabel}"` : `[${data.fingerprint}]`;
+        const sessionInfo = data.signerSessionId ? ` via Session [${data.signerSessionId.substring(0, 8)}]` : '';
+        log(`${getContextPrefix(data)} Descriptor: Attestation #${data.canonicalChecksum} from ${label}${name}${sessionInfo} (${data.attestationsCount}/${data.expectedCosigners})`);
+    });
+
+    newWidget.addEventListener('descriptorVerified', (e) => {
+        const data = e.detail;
+        log(`${getContextPrefix(data)} SUCCESS: Descriptor Verified (#${data.checksum})!`);
+        log(`Canonical: ${data.descriptor.substring(0, 48)}...`);
+
+        if (data.auditPdfUri) {
+            log(`${getContextPrefix(data)} Audit PDF received in payload`);
+
+            const downloadLink = document.createElement('button');
+            downloadLink.innerText = '💾 Download Descriptor PDF';
+            downloadLink.className = 'btn btn-outline';
+            downloadLink.style.marginTop = '10px';
+            downloadLink.onclick = () => {
+                const link = document.createElement('a');
+                link.href = data.auditPdfUri;
+                link.download = `SigningRoom_Descriptor_${data.checksum}.pdf`;
+                link.click();
+            };
+            logOutput.prepend(downloadLink);
+        }
+    });
+
+    newWidget.addEventListener('descriptorViewChanged', (e) => {
+        const data = e.detail;
+        log(`${getContextPrefix(data)} UI: Viewing descriptor ${data.view}`);
+    });
+
     return newWidget;
 }
 
@@ -242,6 +298,19 @@ injectBtn.addEventListener('click', () => {
     
     setTimeout(() => {
         widget.loadPsbt(massivePsbt);
+    }, 50);
+});
+
+injectDescriptorBtn.addEventListener('click', () => {
+    log('Initializing 2-of-3 SegWit Descriptor Room...');
+    widget = mountWidget(null, null, 'inject', 'descriptor');
+
+    setTimeout(() => {
+        widget.loadDescriptor({
+            scriptType: 'wsh-sortedmulti',
+            threshold: 2,
+            totalCosigners: 3,
+        });
     }, 50);
 });
 

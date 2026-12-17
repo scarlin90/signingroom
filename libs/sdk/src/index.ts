@@ -10,3 +10,4 @@ export * from './lib/events/room-event-bus';
 export * from './lib/licensing/types';
 export * from './lib/licensing/codec';
 export * from './lib/licensing/verifier';
+export * from './lib/bitcoin/descriptor-utils';

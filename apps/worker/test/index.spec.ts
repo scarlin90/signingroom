@@ -491,6 +491,10 @@ describe('Gated API Endpoints: POST /api/room & GET /api/room/:id/websocket', ()
         await waitOnExecutionContext(ctx);
 
         expect(res.status).not.toBe(403);
+        if (res.webSocket) {
+            res.webSocket.accept();
+            res.webSocket.close(1000, 'Test cleanup');
+        }
     });
 });
 
@@ -558,10 +562,21 @@ describe('SigningRoom Durable Object', () => {
         if (!client) return;
         try {
             if (client.readyState === WebSocket.OPEN || client.readyState === WebSocket.CONNECTING) {
-                client.close(1000, 'Test cleanup');
+                await new Promise<void>((resolve) => {
+                    const timer = setTimeout(resolve, 50);
+                    client.addEventListener(
+                        'close',
+                        () => {
+                            clearTimeout(timer);
+                            resolve();
+                        },
+                        { once: true },
+                    );
+                    client.close(1000, 'Test cleanup');
+                });
             }
         } catch {}
-        await new Promise((r) => setTimeout(r, 15));
+        await new Promise((r) => setTimeout(r, 10));
     }
 
     it('should initialize a room via POST /api/room with first-party origin', async () => {
@@ -1503,7 +1518,7 @@ describe('SigningRoom Durable Object', () => {
                     expect(
                         received
                             .slice(currentMsgCount)
-                            .some((m) => m.type === 'ERROR_POLICY_VIOLATION' && m.message.includes('restricts signature uploads')),
+                            .some((m) => m.type === 'ERROR_POLICY_VIOLATION' && m.message.includes('Your assigned role restricts uploads in this room.')),
                     ).toBe(true),
                 );
             } finally {
@@ -2920,5 +2935,495 @@ describe('SigningRoom Durable Object', () => {
         cryptoSpy.mockRestore();
     });
     
+    });
+
+    describe('Descriptor Room Support', () => {
+        it('should initialize a descriptor room via POST /api/room without encryptedPsbt and reject invalid roomType', async () => {
+            const badReq = new Request('http://localhost/api/room', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Origin: 'https://signingroom.io' },
+                body: JSON.stringify({
+                    roomId: TEST_ROOM_ID,
+                    expectedPass: PASS,
+                    adminToken: ADMIN,
+                    roomType: 'invalid-type',
+                }),
+            });
+            const badCtx = createExecutionContext();
+            const badRes = await app.fetch(badReq, env as any, badCtx);
+            await waitOnExecutionContext(badCtx);
+            expect(badRes.status).toBe(400);
+
+            const goodReq = new Request('http://localhost/api/room', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Origin: 'https://signingroom.io' },
+                body: JSON.stringify({
+                    roomId: TEST_ROOM_ID,
+                    expectedPass: PASS,
+                    adminToken: ADMIN,
+                    roomType: 'descriptor',
+                    encryptedDescriptor: 'enc-initial-descriptor-blob',
+                }),
+            });
+            const goodCtx = createExecutionContext();
+            const goodRes = await app.fetch(goodReq, env as any, goodCtx);
+            await waitOnExecutionContext(goodCtx);
+            expect(goodRes.status).toBe(200);
+
+            const { client, received } = await createWebSocketClient();
+            try {
+                await vi.waitFor(() => expect(received.some((m) => m.type === 'STATE_SYNC')).toBe(true));
+                const sync = received.find((m) => m.type === 'STATE_SYNC');
+                expect(sync.roomType).toBe('descriptor');
+                expect(sync.protocol).toBe('descriptor');
+                expect(sync.encryptedPsbt).toBeNull();
+                expect(sync.encryptedDescriptor).toBe('enc-initial-descriptor-blob');
+                expect(sync.keyOrigins).toEqual({});
+                expect(sync.attestations).toEqual({});
+                expect(sync.keyOriginOwners).toBeUndefined();
+                expect(sync.attestationOwners).toBeUndefined();
+            } finally {
+                await cleanupClient(client);
+            }
+        });
+
+        it('should reject descriptor messages inside a psbt room', async () => {
+            await initRoom({ roomType: 'psbt' });
+            const { client, received } = await createWebSocketClient();
+
+            try {
+                client.send(JSON.stringify({ type: 'AUTH', token: ADMIN }));
+                await vi.waitFor(() => expect(received.some((m) => m.type === 'ROLE_UPDATE')).toBe(true));
+
+                client.send(
+                    JSON.stringify({
+                        type: 'UPLOAD_KEY_ORIGIN',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-xpub' },
+                    }),
+                );
+                client.send(
+                    JSON.stringify({
+                        type: 'PUBLISH_DESCRIPTOR',
+                        encryptedDescriptor: 'enc-desc',
+                    }),
+                );
+                client.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-att' },
+                    }),
+                );
+
+                await vi.waitFor(() =>
+                    expect(received.filter((m) => m.type === 'ERROR' && m.message === 'Not a descriptor room.').length).toBe(3),
+                );
+            } finally {
+                await cleanupClient(client);
+            }
+        });
+
+        it('should handle UPLOAD_KEY_ORIGIN, PUBLISH_DESCRIPTOR (with attestation reset), and ATTEST_DESCRIPTOR', async () => {
+            await initRoom({ roomType: 'descriptor', encryptedPsbt: undefined });
+            const { client: wsA, received: msgsA } = await createWebSocketClient();
+            const { client: wsB, received: msgsB } = await createWebSocketClient();
+
+            try {
+                await vi.waitFor(() => {
+                    expect(msgsA.some((m) => m.type === 'STATE_SYNC')).toBe(true);
+                    expect(msgsB.some((m) => m.type === 'STATE_SYNC')).toBe(true);
+                });
+
+                // Attestation rejected before any descriptor is published
+                wsA.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-att-early' },
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsA.some((m) => m.type === 'ERROR' && m.message === 'No descriptor published yet.')).toBe(true),
+                );
+
+                // Invalid fingerprint & oversized key origin rejected
+                wsA.send(
+                    JSON.stringify({
+                        type: 'UPLOAD_KEY_ORIGIN',
+                        fingerprint: 'bad!',
+                        data: { encryptedData: 'enc-xpub' },
+                    }),
+                );
+                wsA.send(
+                    JSON.stringify({
+                        type: 'UPLOAD_KEY_ORIGIN',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'x'.repeat(65537) },
+                    }),
+                );
+                await vi.waitFor(() => {
+                    expect(msgsA.some((m) => m.message === 'Invalid fingerprint format.')).toBe(true);
+                    expect(msgsA.some((m) => m.message === 'Invalid or oversized key origin payload.')).toBe(true);
+                });
+
+                // Guest A claims key origin slot; Guest B cannot overwrite it
+                wsA.send(
+                    JSON.stringify({
+                        type: 'UPLOAD_KEY_ORIGIN',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-xpub-a' },
+                        encryptedLogBlob: 'log-xpub-a',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsB.some((m) => m.type === 'KEY_ORIGIN_UPDATED' && m.fingerprint === FP_HEX)).toBe(true),
+                );
+
+                wsB.send(
+                    JSON.stringify({
+                        type: 'UPLOAD_KEY_ORIGIN',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-xpub-b' },
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(
+                        msgsB.some(
+                            (m) =>
+                                m.type === 'ERROR_POLICY_VIOLATION' &&
+                                m.message.includes('Key origin slot already claimed'),
+                        ),
+                    ).toBe(true),
+                );
+
+                // Promote wsA to admin and publish descriptor
+                wsA.send(JSON.stringify({ type: 'AUTH', token: ADMIN }));
+                await vi.waitFor(() => expect(msgsA.some((m) => m.type === 'ROLE_UPDATE')).toBe(true));
+
+                wsA.send(
+                    JSON.stringify({
+                        type: 'PUBLISH_DESCRIPTOR',
+                        encryptedDescriptor: 'enc-desc-v1',
+                        encryptedCanonicalDescriptor: 'enc-canon-v1',
+                        encryptedLogBlob: 'log-desc-v1',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(
+                        msgsB.some(
+                            (m) =>
+                                m.type === 'DESCRIPTOR_PUBLISHED' &&
+                                m.encryptedDescriptor === 'enc-desc-v1' &&
+                                m.encryptedCanonicalDescriptor === 'enc-canon-v1',
+                        ),
+                    ).toBe(true),
+                );
+
+                wsA.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-att-a' },
+                        encryptedLogBlob: 'log-att-a',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsB.some((m) => m.type === 'DESCRIPTOR_ATTESTED' && m.fingerprint === FP_HEX)).toBe(true),
+                );
+
+                // Guest B attests; another session cannot overwrite Guest B's attestation slot
+                wsB.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-att-b' },
+                        encryptedLogBlob: 'log-att-b',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsA.some((m) => m.type === 'DESCRIPTOR_ATTESTED' && m.fingerprint === FP_HEX)).toBe(true),
+                );
+
+                // Republishing descriptor clears prior attestations
+                wsA.send(
+                    JSON.stringify({
+                        type: 'PUBLISH_DESCRIPTOR',
+                        encryptedDescriptor: 'enc-desc-v2',
+                        encryptedCanonicalDescriptor: 'enc-canon-v2',
+                        encryptedLogBlob: 'log-desc-v2',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsB.some((m) => m.type === 'DESCRIPTOR_PUBLISHED' && m.encryptedDescriptor === 'enc-desc-v2')).toBe(
+                        true,
+                    ),
+                );
+
+                await runInDurableObject(roomStub, (instance: any) => {
+                    expect(instance.roomState.attestations).toEqual({});
+                    expect(instance.roomState.attestationOwners).toEqual({});
+                });
+            } finally {
+                await cleanupClient(wsA);
+                await cleanupClient(wsB);
+            }
+        });
+
+        it('should block UPLOAD_KEY_ORIGIN and ATTEST_DESCRIPTOR when strict role has canUpload: false', async () => {
+            const rawToken = 'readonly-descriptor-token';
+            const tokenHash = await sha256Hex(rawToken);
+
+            await initRoom({
+                roomType: 'descriptor',
+                encryptedPsbt: undefined,
+                roleTokens: {
+                    [tokenHash]: { canUpload: false, policyBlob: 'readonly-policy' },
+                },
+            });
+
+            const { client, received } = await createWebSocketClient();
+            try {
+                client.send(JSON.stringify({ type: 'AUTH_ROLE', token: rawToken }));
+                await vi.waitFor(() => expect(received.some((m) => m.type === 'CONSTRAINT_UPDATE')).toBe(true));
+
+                const startIdx = received.length;
+                client.send(
+                    JSON.stringify({
+                        type: 'UPLOAD_KEY_ORIGIN',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-xpub' },
+                    }),
+                );
+                client.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-att' },
+                    }),
+                );
+
+                await vi.waitFor(() =>
+                    expect(
+                        received
+                            .slice(startIdx)
+                            .filter((m) => m.type === 'ERROR_POLICY_VIOLATION' && m.message.includes('restricts uploads'))
+                            .length,
+                    ).toBe(2),
+                );
+            } finally {
+                await cleanupClient(client);
+            }
+        });
+
+        it('should cover descriptor validation guards, attestation slot conflicts, and capacity limits', async () => {
+            await initRoom({ roomType: 'descriptor', encryptedPsbt: undefined });
+            const { client: wsA, received: msgsA } = await createWebSocketClient();
+            const { client: wsB, received: msgsB } = await createWebSocketClient();
+
+            try {
+                await vi.waitFor(() => {
+                    expect(msgsA.some((m) => m.type === 'STATE_SYNC')).toBe(true);
+                    expect(msgsB.some((m) => m.type === 'STATE_SYNC')).toBe(true);
+                });
+
+                // Promote wsA to admin
+                wsA.send(JSON.stringify({ type: 'AUTH', token: ADMIN }));
+                await vi.waitFor(() => expect(msgsA.some((m) => m.type === 'ROLE_UPDATE')).toBe(true));
+
+                // PUBLISH_DESCRIPTOR: invalid/oversized descriptor & oversized canonical descriptor
+                wsA.send(JSON.stringify({ type: 'PUBLISH_DESCRIPTOR', encryptedDescriptor: 12345 }));
+                wsA.send(
+                    JSON.stringify({
+                        type: 'PUBLISH_DESCRIPTOR',
+                        encryptedDescriptor: 'enc-desc-ok',
+                        encryptedCanonicalDescriptor: 'c'.repeat(524289),
+                    }),
+                );
+                await vi.waitFor(() => {
+                    expect(msgsA.some((m) => m.message === 'Invalid or oversized descriptor payload.')).toBe(true);
+                    expect(msgsA.some((m) => m.message === 'Canonical descriptor payload too large.')).toBe(true);
+                });
+
+                // Publish valid descriptor without canonical descriptor (hits `|| null` branch)
+                wsA.send(
+                    JSON.stringify({
+                        type: 'PUBLISH_DESCRIPTOR',
+                        encryptedDescriptor: 'enc-desc-valid',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(
+                        msgsB.some(
+                            (m) =>
+                                m.type === 'DESCRIPTOR_PUBLISHED' &&
+                                m.encryptedDescriptor === 'enc-desc-valid' &&
+                                m.encryptedCanonicalDescriptor === null,
+                        ),
+                    ).toBe(true),
+                );
+
+                // ATTEST_DESCRIPTOR: invalid fingerprint & oversized payload
+                wsB.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: 'bad!',
+                        data: { encryptedData: 'enc-att' },
+                    }),
+                );
+                wsB.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'a'.repeat(65537) },
+                    }),
+                );
+                await vi.waitFor(() => {
+                    expect(msgsB.some((m) => m.message === 'Invalid fingerprint format.')).toBe(true);
+                    expect(msgsB.some((m) => m.message === 'Invalid or oversized attestation payload.')).toBe(true);
+                });
+
+                // ATTEST_DESCRIPTOR: slot ownership conflict between two guests
+                const { client: wsC, received: msgsC } = await createWebSocketClient();
+                try {
+                    await vi.waitFor(() => expect(msgsC.some((m) => m.type === 'STATE_SYNC')).toBe(true));
+
+                    wsB.send(
+                        JSON.stringify({
+                            type: 'ATTEST_DESCRIPTOR',
+                            fingerprint: FP_HEX,
+                            data: { encryptedData: 'enc-att-b' },
+                        }),
+                    );
+                    await vi.waitFor(() =>
+                        expect(msgsC.some((m) => m.type === 'DESCRIPTOR_ATTESTED' && m.fingerprint === FP_HEX)).toBe(true),
+                    );
+
+                    wsC.send(
+                        JSON.stringify({
+                            type: 'ATTEST_DESCRIPTOR',
+                            fingerprint: FP_HEX,
+                            data: { encryptedData: 'enc-att-c' },
+                        }),
+                    );
+                    await vi.waitFor(() =>
+                        expect(
+                            msgsC.some(
+                                (m) =>
+                                    m.type === 'ERROR_POLICY_VIOLATION' &&
+                                    m.message.includes('Attestation slot already claimed'),
+                            ),
+                        ).toBe(true),
+                    );
+                } finally {
+                    await cleanupClient(wsC);
+                }
+
+                // Capacity limits for keyOrigins and attestations via state injection
+                await runInDurableObject(roomStub, async (instance: any) => {
+                    instance.env = { ...instance.env, MAX_SIGNATURES: '1' };
+                    instance.roomState.keyOrigins = { aaaa1111: 'enc-existing' };
+                    instance.roomState.attestations = { aaaa1111: 'enc-existing' };
+
+                    const sock = Array.from(instance.sessions.keys())[0] as any;
+                    const sendSpy = vi.spyOn(sock, 'send');
+                    try {
+                        await instance.handleMessage(
+                            {
+                                data: JSON.stringify({
+                                    type: 'UPLOAD_KEY_ORIGIN',
+                                    fingerprint: 'bbbb2222',
+                                    data: { encryptedData: 'enc-new' },
+                                }),
+                            } as any,
+                            sock,
+                        );
+                        expect(sendSpy).toHaveBeenCalledWith(
+                            JSON.stringify({ type: 'ERROR', message: 'Key origin limit reached.' }),
+                        );
+
+                        await instance.handleMessage(
+                            {
+                                data: JSON.stringify({
+                                    type: 'ATTEST_DESCRIPTOR',
+                                    fingerprint: 'bbbb2222',
+                                    data: { encryptedData: 'enc-new' },
+                                }),
+                            } as any,
+                            sock,
+                        );
+                        expect(sendSpy).toHaveBeenCalledWith(
+                            JSON.stringify({ type: 'ERROR', message: 'Attestation limit reached.' }),
+                        );
+                    } finally {
+                        sendSpy.mockRestore();
+                    }
+                });
+            } finally {
+                await cleanupClient(wsA);
+                await cleanupClient(wsB);
+            }
+        });
+
+        it('should reject ATTEST_DESCRIPTOR when a different participant session uploaded the key origin', async () => {
+            await initRoom({ roomType: 'descriptor', encryptedPsbt: undefined });
+            const { client: wsA, received: msgsA } = await createWebSocketClient();
+            const { client: wsB, received: msgsB } = await createWebSocketClient();
+
+            try {
+                await vi.waitFor(() => {
+                    expect(msgsA.some((m) => m.type === 'STATE_SYNC')).toBe(true);
+                    expect(msgsB.some((m) => m.type === 'STATE_SYNC')).toBe(true);
+                });
+
+                // Guest A uploads key origin for FP_HEX
+                wsA.send(
+                    JSON.stringify({
+                        type: 'UPLOAD_KEY_ORIGIN',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-xpub-a' },
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsB.some((m) => m.type === 'KEY_ORIGIN_UPDATED' && m.fingerprint === FP_HEX)).toBe(true),
+                );
+
+                // Promote wsA to admin and publish descriptor
+                wsA.send(JSON.stringify({ type: 'AUTH', token: ADMIN }));
+                await vi.waitFor(() => expect(msgsA.some((m) => m.type === 'ROLE_UPDATE')).toBe(true));
+
+                wsA.send(
+                    JSON.stringify({
+                        type: 'PUBLISH_DESCRIPTOR',
+                        encryptedDescriptor: 'enc-desc',
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(msgsB.some((m) => m.type === 'DESCRIPTOR_PUBLISHED')).toBe(true),
+                );
+
+                // Guest B tries to attest for Guest A's key origin -> rejected
+                wsB.send(
+                    JSON.stringify({
+                        type: 'ATTEST_DESCRIPTOR',
+                        fingerprint: FP_HEX,
+                        data: { encryptedData: 'enc-att-spoof' },
+                    }),
+                );
+                await vi.waitFor(() =>
+                    expect(
+                        msgsB.some(
+                            (m) =>
+                                m.type === 'ERROR_POLICY_VIOLATION' &&
+                                m.message ===
+                                    'Only the participant session that uploaded this key origin can attest for it.',
+                        ),
+                    ).toBe(true),
+                );
+            } finally {
+                await cleanupClient(wsA);
+                await cleanupClient(wsB);
+            }
+        });
     });
 });

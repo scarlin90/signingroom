@@ -34,6 +34,13 @@ describe('RoomStateStore', () => {
     const state = store.getState();
     expect(state).not.toBeNull();
     expect(state?.roomId).toBe('room-abc-123');
+    expect(state?.roomType).toBe('psbt');
+    expect(state?.protocol).toBe('standard');
+    expect(state?.keyOrigins).toEqual({});
+    expect(state?.descriptor).toBeNull();
+    expect(state?.descriptorPolicy).toBeNull();
+    expect(state?.canonicalDescriptor).toBeNull();
+    expect(state?.attestations).toEqual({});
     expect(state?.protocolVersion).toBe('1.0.0');
     expect(state?.roomName).toBe('Signing Room');
     expect(state?.addressLabels).toEqual({});
@@ -127,6 +134,99 @@ describe('RoomStateStore', () => {
       const finalLabels = store.getState()?.signerLabels;
       expect(finalLabels?.['fp-1']).toBe('Label A');
       expect(finalLabels?.['fp-2']).toBe('Label B Mod');
+    });
+
+    it('should append nonces when NEW_NONCE_DECRYPTED fires and ignore when store is null', () => {
+      eventBus.dispatch('NEW_NONCE_DECRYPTED' as any, { decryptedPsbt: 'nonce-1' });
+      eventBus.dispatch('NEW_NONCE_DECRYPTED' as any, { decryptedPsbt: 'nonce-2' });
+      expect(store.getState()?.nonces).toEqual(['nonce-1', 'nonce-2']);
+
+      store.set(null);
+      eventBus.dispatch('NEW_NONCE_DECRYPTED' as any, { decryptedPsbt: 'nonce-ignored' });
+      expect(store.getState()).toBeNull();
+    });
+
+    it('should update psbt when AGGREGATE_PSBT_DECRYPTED fires', () => {
+      eventBus.dispatch('AGGREGATE_PSBT_DECRYPTED' as any, 'aggregated-psbt-base64');
+      expect(store.getState()?.psbt).toBe('aggregated-psbt-base64');
+    });
+
+    it('should record key origins when KEY_ORIGIN_DECRYPTED fires and ignore when store is null', () => {
+      const rec1 = { fingerprint: 'aabbccdd', derivationPath: "48'/1'/0'/2'", xpub: 'tpub1' };
+      const rec2 = { fingerprint: 'eeff0011', derivationPath: "48'/1'/0'/2'", xpub: 'tpub2' };
+
+      eventBus.dispatch('KEY_ORIGIN_DECRYPTED', { fingerprint: 'aabbccdd', record: rec1 });
+      eventBus.dispatch('KEY_ORIGIN_DECRYPTED', { fingerprint: 'eeff0011', record: rec2 });
+
+      expect(store.getState()?.keyOrigins).toEqual({
+        aabbccdd: rec1,
+        eeff0011: rec2,
+      });
+
+      store.set(null);
+      eventBus.dispatch('KEY_ORIGIN_DECRYPTED', { fingerprint: '99887766', record: rec1 });
+      expect(store.getState()).toBeNull();
+    });
+
+    it('should update descriptor and canonicalDescriptor and reset attestations when DESCRIPTOR_PUBLISHED_DECRYPTED fires', () => {
+      eventBus.dispatch('DESCRIPTOR_ATTESTED_DECRYPTED', {
+        fingerprint: 'aabbccdd',
+        attestation: {
+          fingerprint: 'aabbccdd',
+          canonicalChecksum: 'old12345',
+          verifiedAt: 1000,
+        },
+      });
+      expect(Object.keys(store.getState()?.attestations || {})).toHaveLength(1);
+
+      eventBus.dispatch('DESCRIPTOR_PUBLISHED_DECRYPTED', {
+        descriptor: 'wsh(sortedmulti(2,...))',
+        canonicalDescriptor: 'wsh(sortedmulti(2,...))#new12345',
+      });
+
+      expect(store.getState()?.descriptor).toBe('wsh(sortedmulti(2,...))');
+      expect(store.getState()?.canonicalDescriptor).toBe('wsh(sortedmulti(2,...))#new12345');
+      expect(store.getState()?.attestations).toEqual({});
+
+      // Fallback when canonicalDescriptor is omitted
+      eventBus.dispatch('DESCRIPTOR_PUBLISHED_DECRYPTED', {
+        descriptor: 'wsh(sortedmulti(2,...))',
+      });
+      expect(store.getState()?.canonicalDescriptor).toBeNull();
+    });
+
+    it('should record attestations when DESCRIPTOR_ATTESTED_DECRYPTED fires and ignore when store is null', () => {
+      const att1 = {
+        fingerprint: 'aabbccdd',
+        canonicalChecksum: 'abcd1234',
+        verifiedAt: 2000,
+      };
+      const att2 = {
+        fingerprint: 'eeff0011',
+        canonicalChecksum: 'abcd1234',
+        verifiedAt: 3000,
+      };
+
+      eventBus.dispatch('DESCRIPTOR_ATTESTED_DECRYPTED', {
+        fingerprint: 'aabbccdd',
+        attestation: att1,
+      });
+      eventBus.dispatch('DESCRIPTOR_ATTESTED_DECRYPTED', {
+        fingerprint: 'eeff0011',
+        attestation: att2,
+      });
+
+      expect(store.getState()?.attestations).toEqual({
+        aabbccdd: att1,
+        eeff0011: att2,
+      });
+
+      store.set(null);
+      eventBus.dispatch('DESCRIPTOR_ATTESTED_DECRYPTED', {
+        fingerprint: '99887766',
+        attestation: att1,
+      });
+      expect(store.getState()).toBeNull();
     });
 
     it('should merge transaction tracking records cleanly via PsbtUtils when NEW_PARTIAL_DECRYPTED updates arrive', () => {

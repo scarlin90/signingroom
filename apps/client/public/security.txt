@@ -2,7 +2,7 @@
 Hash: SHA512
 
 SigningRoom.io Warrant Canary
-Date: 2026-11-16
+Date: 2026-12-16
 
 I, the administrator of SigningRoom.io (operated by Stateless Research Ltd), represent that:
 
@@ -12,15 +12,15 @@ I, the administrator of SigningRoom.io (operated by Stateless Research Ltd), rep
 4. Stateless Research Ltd has NOT been forced to modify system code, container images, or SDK packages to introduce backdoors or weaken encryption.
 
 To prove this message was generated recently, here is the latest Bitcoin block hash:
-Block Hash: 0000000000000000000163a48050a5887c3d0e053a7d012b48159baff15bfbc2
+Block Hash: 00000000000000000000b33c3603ecd47b5bd7e98cf642b80e4dabac8f2299b9
 
-This statement is valid until: 2026-12-16
+This statement is valid until: 2027-01-15
 
 If this file is not updated by the expiry date, or if the PGP signature is invalid, please assume the service has been compromised or seized.
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQSuZR/oC6au/WeFxqxMb9VRcTBmrwUCavrtDwAKCRBMb9VRcTBm
-r/wvAP9pg22u3A7cDlVXUUO8VyKb55cZS/LHITvS1cdsIAEURQD9GAmB2tani3Dp
-rapmKQZ+1qWVwM5AbL38142iO2vhpAs=
-=9W7e
+iHUEARYKAB0WIQSuZR/oC6au/WeFxqxMb9VRcTBmrwUCayK21wAKCRBMb9VRcTBm
+rwI3AP923JVi6dgn3YSguWE6nbjAcpfltsLLOaRpd7mAzP4UvQD/fjgZzDGe9/fN
+JYxpdC2wdO/3S0AnNZf2aDOLXu6tTgg=
+=fwzR
 -----END PGP SIGNATURE-----

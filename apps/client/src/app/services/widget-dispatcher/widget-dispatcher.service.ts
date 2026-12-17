@@ -18,7 +18,11 @@ import {
   SecurityAlertPayload,
   AddressLabelledPayload,
   NonceReceivedPayload,
-  NoncesAggregatedPayload
+  NoncesAggregatedPayload,
+  KeyOriginReceivedPayload,
+  DescriptorPublishedPayload,
+  DescriptorAttestedPayload,
+  DescriptorVerifiedPayload,
 } from '../../models/widget-events.model';
 
 @Injectable({
@@ -57,6 +61,7 @@ export class WidgetDispatcherService {
       sessionId: this.socket.currentSessionId() || null,
       role: this.socket.isCoordinator() ? 'coordinator' : state ? 'guest' : 'unknown',
       network: state?.network || null,
+      roomType: state?.roomType || null,
       timestamp: Date.now(),
     };
   }
@@ -155,8 +160,12 @@ export class WidgetDispatcherService {
     this.dispatchEvent('addressCopied', { address });
   }
 
-  emitRoomCreated(roomId: string, network: string): void {
-    this.dispatchEvent('roomCreated', { roomId, network });
+  emitRoomCreated(
+    roomId: string,
+    network: string,
+    roomType: 'psbt' | 'descriptor' = 'psbt',
+  ): void {
+    this.dispatchEvent('roomCreated', { roomId, network, roomType });
   }
 
   // --- TRANSACTION FINALIZATION ---
@@ -264,5 +273,35 @@ export class WidgetDispatcherService {
       threshold,
     };
     this.dispatchEvent('noncesAggregated', payload);
+  }
+
+  // --- DESCRIPTOR ROOM EVENTS ---
+
+  emitKeyOriginImported(
+    method: 'scan' | 'upload',
+    mode: 'key-origin' | 'attestation',
+    fingerprint: string,
+  ): void {
+    this.dispatchEvent('keyOriginImported', { method, mode, fingerprint });
+  }
+
+  emitKeyOriginReceived(payload: KeyOriginReceivedPayload): void {
+    this.dispatchEvent('keyOriginReceived', payload);
+  }
+
+  emitDescriptorPublished(payload: DescriptorPublishedPayload): void {
+    this.dispatchEvent('descriptorPublished', payload);
+  }
+
+  emitDescriptorAttested(payload: DescriptorAttestedPayload): void {
+    this.dispatchEvent('descriptorAttested', payload);
+  }
+
+  emitDescriptorVerified(payload: DescriptorVerifiedPayload): void {
+    this.dispatchEvent('descriptorVerified', payload);
+  }
+
+  emitDescriptorViewChanged(view: 'keys' | 'raw'): void {
+    this.dispatchEvent('descriptorViewChanged', { view });
   }
 }
