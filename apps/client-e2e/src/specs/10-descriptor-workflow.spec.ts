@@ -246,6 +246,8 @@ test.describe('Descriptor Script Types & Quorum Matrix', () => {
         { timeout: 10000 },
       );
 
+      await page.waitForTimeout(1100);
+
       for (const fp of scenario.fingerprints) {
         const attestBtn = descPage.getAttestButton(fp);
         await expect(attestBtn).toBeEnabled({ timeout: 10000 });
